@@ -75,7 +75,15 @@ class FrameRenderer:
         return pygame.Rect(k.x + pad, round(top), max(1, k.width - 2 * pad), round(bottom) - round(top))
 
     def draw(self, t: float) -> pygame.Surface:
-        th, s = self.theme, self.surface
+        """Draw time t onto this renderer's own surface and return it."""
+        return self.draw_on(self.surface, t)
+
+    def draw_on(self, s: pygame.Surface, t: float) -> pygame.Surface:
+        """Draw time t onto `s` (must be this renderer's size). Used by the
+        offline video (own surface) and the live player (window surface)."""
+        if s.get_size() != (self.w, self.h):
+            raise ValueError(f"surface is {s.get_size()}, renderer is {(self.w, self.h)}")
+        th = self.theme
         s.blit(self.background, (0, 0))
         visible = self.window(t)
         pressed = {}
@@ -98,6 +106,25 @@ class FrameRenderer:
         self.draw(t)
         buf = pygame.image.tobytes(self.surface, "RGB")
         return np.frombuffer(buf, np.uint8).reshape(self.h, self.w, 3)
+
+
+_cache: list[FrameRenderer] = []
+
+
+def draw_frame(song: Song, t: float, surface: pygame.Surface,
+               theme: Theme = DEFAULT_THEME) -> pygame.Surface:
+    """Draw the falling-notes frame for song time t onto `surface`.
+
+    One entry point for both the offline renderer and the live player. The
+    FrameRenderer (static layers, sorted notes) is cached for the last
+    song/size/theme, so calling this every frame is cheap.
+    """
+    size = surface.get_size()
+    r = _cache[0] if _cache else None
+    if r is None or r.song is not song or (r.w, r.h) != size or r.theme is not theme:
+        r = FrameRenderer(song, theme, size)
+        _cache[:] = [r]
+    return r.draw_on(surface, t)
 
 
 def frame_count(song: Song, fps: int, start: float = 0.0, end: float | None = None) -> int:

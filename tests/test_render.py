@@ -97,3 +97,19 @@ def test_render_speed_10s_1080p60(tmp_path):
     n = sum(1 for _ in render_frames(long, fps=60, size=(W, H), end=10.0))
     assert n == 600
     assert time.perf_counter() - t0 < 30
+
+
+def test_draw_frame_matches_phase3_golden(tmp_path):
+    """Regression: draw_frame must reproduce the Phase 3 frame pixel for pixel."""
+    import pygame
+
+    from smv.render import draw_frame
+
+    song = load_song(musicxml_to_midi(DATA / "two_hands.musicxml", tmp_path / "t.mid"))
+    golden = pygame.surfarray.array3d(pygame.image.load(str(DATA / "golden_frame_960x540_t1.5.png")))
+    surf = pygame.Surface((960, 540))
+    draw_frame(song, 1.5, surf)
+    assert (pygame.surfarray.array3d(surf) == golden).all()
+    # and the offline path still agrees with the live path
+    offline = FrameRenderer(song, Theme(), (960, 540)).frame(1.5)
+    assert (offline.transpose(1, 0, 2) == golden).all()

@@ -125,7 +125,7 @@ PHASE 4: Audio and MP4   [status: done]
   Risk: fluidsynth Windows binary + soundfont not bundled; give clear
         setup error. Audio/video drift: derive both from the same timeline.
 
-PHASE 5: Live playback   [status: todo]
+PHASE 5: Live playback   [status: done]
   Objective: real-time preview window synced to audio.
   Context: src/smv/player.py, src/smv/render.py, src/smv/cli.py
   Tasks:
@@ -165,7 +165,7 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: Phase 5, task 1: refactor render.py into draw_frame(song, t, surface).
+NEXT ACTION: Phase 6, task 1: write PyInstaller one-folder spec (smv.spec).
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
@@ -209,3 +209,14 @@ LOG
     Sync measured on isolated test notes: audio within +3..5 ms of key-lit
     frame, no drift over 13 s (1 frame = 16.7 ms). Sample page: 24 s MP4 in
     22 s total (preset medium). Work WAV kept in out/work/ for Phase 5.
+  2026-12-17: Phase 5 done. render.draw_frame(song, t, surface) (cached
+    FrameRenderer; FrameRenderer.draw_on) is the single draw path; golden
+    frame tests/data/golden_frame_960x540_t1.5.png guards it. player.py:
+    1280x720 window, audio via pygame.mixer.music on a temp copy of the WAV
+    with lead-in silence prepended (SDL_mixer 2.6 seeks WAV). Transport clock
+    = perf_counter (smooth), slewed toward mixer.music.get_pos (device clock),
+    snaps if > 50 ms off; re-anchored on pause/seek/speed. Speed != 1x is
+    video-only and muted. --play (no MP4, ffmpeg not needed, silent if no
+    SoundFont) and --play-after. Measured: 62 fps headless at 720p; simulated
+    0.5%-fast sound card stays within 1 frame after 1 min and seeks. Real
+    speaker sync still to be eyeballed on Windows.

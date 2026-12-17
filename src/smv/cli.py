@@ -52,6 +52,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="seconds of falling notes before the first note sounds (default: 2)")
     p.add_argument("--preset", default="medium",
                    help="x264 preset, e.g. veryfast for quicker encodes (default: medium)")
+    p.add_argument("--play", action="store_true",
+                   help="open a live preview window instead of writing the MP4")
+    p.add_argument("--play-after", action="store_true",
+                   help="write the MP4, then open the live preview window")
     p.add_argument("--preview-png", action="store_true",
                    help="also write a few still frames of the falling-notes video")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -118,10 +122,29 @@ def _run_omr_stage(args, out_dir: Path) -> Path:
 VIDEO_SIZE = (1920, 1080)
 
 
+def _wants_mp4(args) -> bool:
+    return not args.no_video and not args.play
+
+
 def _check_video_tools(args) -> None:
-    if not args.no_video:
+    if _wants_mp4(args):
         check_ffmpeg()
         check_audio_tools(args.soundfont)
+
+
+def _play_stage(args, song, mid: Path, out_dir: Path) -> None:
+    from .player import play  # opens a window
+
+    wav = out_dir / "work" / f"{mid.stem}.wav"
+    if not wav.exists():
+        try:
+            midi_to_wav(mid, wav, args.soundfont)
+        except AudioError as e:
+            print(f"Warning: no audio for the preview ({e.args[0].splitlines()[0]})")
+            wav = None
+    print("Playing. Space: pause, left/right: seek 5 s, up/down: speed, Esc: quit.")
+    stats = play(song, wav, lead_in=max(0.0, args.lead_in), title=mid.stem)
+    print(f"Preview closed ({stats.fps:.0f} fps average).")
 
 
 def _video_stage(args, song, mid: Path, out_dir: Path) -> Path:
@@ -144,6 +167,8 @@ def main(argv: list[str] | None = None, input_fn=input) -> int:
     args = parser.parse_args(argv)
     if (args.input is None) == (args.from_xml is None):
         parser.error("give either INPUT or --from-xml FILE (not both)")
+    if args.play and args.play_after:
+        parser.error("use --play (preview only) or --play-after (MP4, then preview), not both")
 
     out_dir: Path = args.out
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -184,13 +209,15 @@ def main(argv: list[str] | None = None, input_fn=input) -> int:
 
         for p in save_preview_pngs(song, out_dir, mid.stem):
             print(f"Wrote {p}")
-    if not args.no_video:
+    if _wants_mp4(args):
         try:
             mp4 = _video_stage(args, song, mid, out_dir)
         except (AudioError, EncodeError) as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1
         print(f"Wrote {mp4}  (total {time.perf_counter() - t0:.0f} s)")
+    if args.play or args.play_after:
+        _play_stage(args, song, mid, out_dir)
     return 0
 
 
