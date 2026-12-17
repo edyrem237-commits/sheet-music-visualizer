@@ -51,6 +51,7 @@ def test_encode_rejects_wrong_frame_size(tmp_path):
 
 def test_missing_soundfont_message(tmp_path, monkeypatch):
     monkeypatch.delenv(audio.SOUNDFONT_ENV, raising=False)
+    monkeypatch.setattr(audio.bundle, "bundle_dir", lambda: None)
     monkeypatch.setattr(audio, "find_fluidsynth", lambda: "/usr/bin/fluidsynth")
     with pytest.raises(audio.AudioError, match="--soundfont"):
         audio.check_audio_tools(tmp_path / "nope.sf2")
@@ -59,6 +60,7 @@ def test_missing_soundfont_message(tmp_path, monkeypatch):
 def test_missing_fluidsynth_message(monkeypatch):
     monkeypatch.delenv(audio.FLUIDSYNTH_ENV, raising=False)
     monkeypatch.setattr(audio.shutil, "which", lambda name: None)
+    monkeypatch.setattr(audio.bundle, "bundle_dir", lambda: None)
     with pytest.raises(audio.AudioError, match="fluidsynth not found"):
         audio.check_audio_tools(None)
 
