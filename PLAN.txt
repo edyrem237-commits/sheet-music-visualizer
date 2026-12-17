@@ -143,7 +143,7 @@ PHASE 5: Live playback   [status: done]
   Risk: mixer position accuracy on Windows; fall back to perf_counter
         anchored at play start.
 
-PHASE 6: Windows exe and README   [status: todo]
+PHASE 6: Windows exe and README   [status: doing]
   Objective: one-folder Windows build plus setup docs.
   Context: smv.spec, scripts/build_exe.ps1, README.md, pyproject.toml
   Tasks:
@@ -165,7 +165,8 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: Phase 6, task 1: write PyInstaller one-folder spec (smv.spec).
+NEXT ACTION: Phase 6, task 5: smoke-test the exe on Windows (GitHub Actions
+  windows-exe.yml after push, or scripts/build_exe.ps1 on the user's PC).
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
@@ -220,3 +221,12 @@ LOG
     SoundFont) and --play-after. Measured: 62 fps headless at 720p; simulated
     0.5%-fast sound card stays within 1 frame after 1 min and seeks. Real
     speaker sync still to be eyeballed on Windows.
+  2026-12-17: Phase 6 tasks 1-4 done, task 5 pending. smv.spec one-folder,
+    no UPX, music21 corpus excluded, Oemer models bundled. Frozen exe runs
+    Oemer by re-invoking itself with hidden --run-oemer (no python -m).
+    --check lists ffmpeg/fluidsynth/SoundFont/Oemer/Audiveris/MuseScore; bare
+    exe prints it plus help. Same spec built on Linux (666 MB folder) ran
+    sample.png -> MP4 from a clean folder with no Python env. Windows build
+    and smoke test can't run in this Linux container: added
+    .github/workflows/windows-exe.yml (build, pytest, sample.png -> MP4 with
+    only System32+ffmpeg+fluidsynth on PATH, uploads zip). Needs a push.

@@ -27,3 +27,4 @@ checkpoints/
 *.h5
 *_teaser.png
 *.pkl
+.venv-build/

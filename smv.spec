@@ -1,0 +1,52 @@
+# PyInstaller spec: one-folder build of sheet-music-visualizer.
+#   pyinstaller smv.spec --noconfirm
+# Output: dist/sheet-music-visualizer/sheet-music-visualizer(.exe)
+# Download Oemer's models before building (scripts/build_exe.ps1 does) so
+# they ship inside the folder instead of downloading on first run.
+import os
+from PyInstaller.utils.hooks import (
+    collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata,
+)
+
+datas = []
+binaries = []
+hiddenimports = []
+
+# Oemer: model checkpoints (*.onnx, arch.json, metadata.pkl), sklearn models.
+datas += collect_data_files("oemer", include_py_files=False,
+                            excludes=["**/*.h5", "**/__pycache__/**"])
+hiddenimports += collect_submodules("oemer")
+
+# onnxruntime native libraries; metadata is read to check its version.
+binaries += collect_dynamic_libs("onnxruntime")
+datas += copy_metadata("onnxruntime")
+
+# music21 needs its non-corpus data; the corpus (~100 MB of scores) is unused.
+datas += collect_data_files("music21", excludes=["corpus/**", "**/__pycache__/**"])
+hiddenimports += ["music21.musicxml.xmlToM21", "music21.midi.translate"]
+
+# scikit-learn models are unpickled by Oemer.
+hiddenimports += collect_submodules("sklearn.svm") + collect_submodules("sklearn.ensemble")
+hiddenimports += collect_submodules("sklearn.tree") + collect_submodules("sklearn.neighbors")
+
+a = Analysis(
+    ["run.py"],
+    pathex=["src"],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    excludes=["tensorflow", "tf2onnx", "torch", "IPython", "tkinter", "pytest",
+              "PyQt5", "PySide6"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="sheet-music-visualizer",
+    console=True,  # CLI tool; the live preview opens its own window
+    upx=False,  # UPX-packed DLLs trigger antivirus false positives
+)
+coll = COLLECT(exe, a.binaries, a.datas, name="sheet-music-visualizer", upx=False)

@@ -17,7 +17,7 @@ from pathlib import Path
 from . import __version__
 from .audio import AudioError, check_audio_tools, midi_to_wav, wav_duration
 from .convert import ConvertError, load_song, musicxml_to_midi
-from .omr import DEFAULT_TIMEOUT, ENGINES, OMRError, run_omr
+from .omr import DEFAULT_TIMEOUT, ENGINES, OEMER_FLAG, OMRError, oemer_entry, run_omr
 from .preprocess import PreprocessError, preprocess
 from .encode import EncodeError, check_ffmpeg, encode_video
 
@@ -27,7 +27,7 @@ XML_SUFFIXES = {".musicxml", ".xml", ".mxl"}
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="run.py",
+        prog="sheet-music-visualizer" if getattr(sys, "frozen", False) else "run.py",
         description="Sheet music (PDF or image, one page) -> MusicXML -> MIDI -> falling-notes MP4.",
     )
     p.add_argument("input", type=Path, nargs="?", help="PDF, PNG or JPG of printed sheet music")
@@ -58,6 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="write the MP4, then open the live preview window")
     p.add_argument("--preview-png", action="store_true",
                    help="also write a few still frames of the falling-notes video")
+    p.add_argument("--check", action="store_true",
+                   help="list which external tools (ffmpeg, fluidsynth, ...) were found, then exit")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
 
@@ -162,9 +164,45 @@ def _video_stage(args, song, mid: Path, out_dir: Path) -> Path:
                         preset=args.preset, total_frames=total)
 
 
+def check_report(soundfont: Path | None = None) -> bool:
+    """Print which external tools were found. Returns True if MP4 output works."""
+    from . import audio, encode, omr
+
+    def line(name, ok, detail):
+        print(f"  [{'ok' if ok else '--'}] {name:<11} {detail}")
+
+    print(f"sheet-music-visualizer {__version__}")
+    ff = encode.find_ffmpeg()
+    line("ffmpeg", ff is not None, ff or "not found on PATH (needed for MP4)")
+    fs = audio.find_fluidsynth()
+    line("fluidsynth", fs is not None, fs or "not found on PATH or SMV_FLUIDSYNTH (needed for audio)")
+    sf = audio.find_soundfont(soundfont)
+    line("SoundFont", sf is not None, str(sf) if sf else "set SMV_SOUNDFONT or pass --soundfont")
+    if omr.oemer_available():
+        missing = omr.oemer_checkpoints_missing()
+        line("Oemer", True, "models ready" if not missing else "models download on first run (~110 MB)")
+    else:
+        line("Oemer", False, "not installed")
+    au = omr.audiveris_path()
+    line("Audiveris", au is not None, au or "optional, not found")
+    ms = find_musescore()
+    line("MuseScore", ms is not None, str(ms) if ms else "optional, for the review step")
+    return ff is not None and fs is not None and sf is not None
+
+
 def main(argv: list[str] | None = None, input_fn=input) -> int:
+    raw = sys.argv[1:] if argv is None else argv
+    if raw[:1] == [OEMER_FLAG]:  # frozen exe re-invoked as the Oemer worker
+        return oemer_entry(raw[1:])
+    if getattr(sys, "frozen", False) and not raw:  # exe double-clicked / run bare
+        check_report()
+        print()
+        build_parser().print_help()
+        return 0
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw)
+    if args.check:
+        return 0 if check_report(args.soundfont) else 1
     if (args.input is None) == (args.from_xml is None):
         parser.error("give either INPUT or --from-xml FILE (not both)")
     if args.play and args.play_after:

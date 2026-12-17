@@ -1,0 +1,71 @@
+name: Windows exe
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "claude/**"]
+    paths: ["src/**", "smv.spec", "scripts/build_exe.ps1", "pyproject.toml",
+            "requirements-oemer.txt", ".github/workflows/windows-exe.yml"]
+
+jobs:
+  build-and-smoke-test:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build exe
+        shell: pwsh
+        run: ./scripts/build_exe.ps1
+
+      - name: Unit tests (Windows)
+        shell: pwsh
+        run: |
+          .venv-build\Scripts\python.exe -m pip install pytest
+          .venv-build\Scripts\python.exe -m pytest -q
+        env:
+          SDL_VIDEODRIVER: dummy
+          SDL_AUDIODRIVER: dummy
+
+      - name: Get ffmpeg, fluidsynth and a small SoundFont
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory tools | Out-Null
+          choco install ffmpeg -y --no-progress
+          gh release download -R FluidSynth/fluidsynth --pattern "*win10-x64*.zip" -D tools
+          Expand-Archive (Get-ChildItem tools\*.zip | Select-Object -First 1).FullName tools\fluidsynth
+          $fs = (Get-ChildItem tools\fluidsynth -Recurse -Filter fluidsynth.exe | Select-Object -First 1).DirectoryName
+          "FS_BIN=$fs" | Out-File $env:GITHUB_ENV -Append
+          Invoke-WebRequest https://raw.githubusercontent.com/FluidSynth/fluidsynth/master/sf2/VintageDreamsWaves-v2.sf2 -OutFile tools\test.sf2
+          $ff = Split-Path (Get-Command ffmpeg).Source
+          "FF_BIN=$ff" | Out-File $env:GITHUB_ENV -Append
+
+      - name: Smoke test exe from a clean folder without Python
+        shell: pwsh
+        run: |
+          $clean = "$env:RUNNER_TEMP\clean"
+          New-Item -ItemType Directory $clean | Out-Null
+          Expand-Archive dist\sheet-music-visualizer-win64.zip $clean
+          Copy-Item tests\data\sample.png $clean
+          # Only Windows, ffmpeg and fluidsynth on PATH: no Python anywhere.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:FF_BIN;$env:FS_BIN"
+          $env:SMV_SOUNDFONT = "$PWD\tools\test.sf2"
+          Set-Location $clean
+          if (Get-Command python -ErrorAction SilentlyContinue) { throw "python still on PATH" }
+          .\sheet-music-visualizer\sheet-music-visualizer.exe --check
+          .\sheet-music-visualizer\sheet-music-visualizer.exe sample.png --no-review --preset veryfast
+          if ($LASTEXITCODE -ne 0) { throw "exe failed" }
+          & "$env:FF_BIN\ffprobe.exe" -v error -show_entries stream=codec_type,width,height,r_frame_rate -of compact out\sample.mp4
+          if (-not (Test-Path out\sample.mp4)) { throw "no MP4" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sheet-music-visualizer-win64
+          path: dist/sheet-music-visualizer-win64.zip
+          retention-days: 14

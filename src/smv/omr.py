@@ -89,10 +89,29 @@ def check_onnxruntime() -> None:
         )
 
 
+OEMER_FLAG = "--run-oemer"  # hidden: makes the frozen exe act as the oemer CLI
+
+
+def oemer_command() -> list[str]:
+    """How to start Oemer in a child process (python, or the frozen exe)."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, OEMER_FLAG]
+    return [sys.executable, "-m", "oemer.ete"]
+
+
+def oemer_entry(argv: list[str]) -> int:
+    """Run Oemer's own CLI in this process (child side of OEMER_FLAG)."""
+    from oemer import ete
+
+    sys.argv = ["oemer", *argv]
+    ete.main()
+    return 0
+
+
 def run_oemer(png: Path, out_dir: Path, timeout: float = DEFAULT_TIMEOUT) -> Path:
     check_onnxruntime()
     ensure_oemer_checkpoints()
-    cmd = [sys.executable, "-m", "oemer.ete", str(png), "-o", str(out_dir)]
+    cmd = oemer_command() + [str(png), "-o", str(out_dir)]
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     try:
         proc = subprocess.run(
