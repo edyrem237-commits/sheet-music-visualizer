@@ -143,7 +143,7 @@ PHASE 5: Live playback   [status: done]
   Risk: mixer position accuracy on Windows; fall back to perf_counter
         anchored at play start.
 
-PHASE 6: Windows exe and README   [status: doing]
+PHASE 6: Windows exe and README   [status: done]
   Objective: one-folder Windows build plus setup docs.
   Context: smv.spec, scripts/build_exe.ps1, README.md, pyproject.toml
   Tasks:
@@ -165,8 +165,8 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: Phase 6, task 5: smoke-test the exe on Windows (GitHub Actions
-  windows-exe.yml after push, or scripts/build_exe.ps1 on the user's PC).
+NEXT ACTION: none; all 6 phases done. Next: user tries the exe on their
+  Windows 11 PC with real music, then pick items from LATER.
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
@@ -230,3 +230,10 @@ LOG
     and smoke test can't run in this Linux container: added
     .github/workflows/windows-exe.yml (build, pytest, sample.png -> MP4 with
     only System32+ffmpeg+fluidsynth on PATH, uploads zip). Needs a push.
+  2026-12-17: Phase 6 done. CI run 1 failed: Oemer imports typing_extensions,
+    missing because Oemer is installed --no-deps; added to pyproject. Run 2
+    (windows-latest, run 49964611515) passed: build 303 MB zip, 48 tests pass,
+    exe from a clean folder with only System32+ffmpeg+fluidsynth on PATH
+    turned sample.png into a 1920x1080 60 fps MP4 with audio (37 notes;
+    OMR 609 s on the 2-core runner). Zip kept as a CI artifact for 14 days.
+    Verified on Windows Server runner, not yet on the user's Windows 11 PC.
