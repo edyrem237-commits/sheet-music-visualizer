@@ -47,7 +47,7 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
-    excludes=["tensorflow", "tf2onnx", "torch", "IPython", "tkinter", "pytest",
+    excludes=["tensorflow", "tf2onnx", "torch", "IPython", "pytest",
               "PyQt5", "PySide6"],
     noarchive=False,
 )
@@ -58,7 +58,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="sheet-music-visualizer",
-    console=True,  # CLI tool; the live preview opens its own window
+    console=True,  # CLI from a terminal; double-click hides it and opens the window (gui.py)
     upx=False,  # UPX-packed DLLs trigger antivirus false positives
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="sheet-music-visualizer", upx=False)

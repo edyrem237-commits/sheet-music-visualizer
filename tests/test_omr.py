@@ -49,17 +49,16 @@ def test_oemer_sample_end_to_end(tmp_path):
     assert len(notes) >= 30
 
 
-def test_frozen_bare_run_shows_help_and_waits(monkeypatch, capsys):
+def test_frozen_bare_run_from_terminal_shows_help(monkeypatch, capsys):
     import sys
 
-    from smv import cli
+    from smv import cli, gui
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
-    waited = []
-    assert cli.main([], input_fn=lambda msg: waited.append(msg)) == 0
+    monkeypatch.setattr(gui, "owns_console", lambda: False)  # started in a terminal
+    assert cli.main([]) == 0
     out = capsys.readouterr().out
-    assert "command-line tool" in out and "usage:" in out and waited
+    assert "usage:" in out and "--gui" in out
 
 
 USER_TRACEBACK = """\

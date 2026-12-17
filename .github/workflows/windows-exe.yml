@@ -54,6 +54,7 @@ jobs:
           foreach ($t in "ffmpeg", "fluidsynth", "SoundFont") {
             if ($check -notmatch "\[ok\] $t\s+bundled") { throw "$t is not bundled" }
           }
+          if ($check -notmatch "\[ok\] Window") { throw "tkinter (the window) is not bundled" }
           & $app sample.png --no-review --preset veryfast
           if ($LASTEXITCODE -ne 0) { throw "exe failed" }
           if (-not (Test-Path out\sample.mp4)) { throw "no MP4" }

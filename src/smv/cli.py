@@ -2,6 +2,7 @@
 
   python run.py INPUT [--out DIR] [--engine oemer|audiveris] [--no-review]
   python run.py --from-xml FILE.musicxml [--out DIR]
+  python run.py --gui [FILE]          (window; also: no arguments, or double-click the exe)
 """
 
 from __future__ import annotations
@@ -58,6 +59,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="write the MP4, then open the live preview window")
     p.add_argument("--preview-png", action="store_true",
                    help="also write a few still frames of the falling-notes video")
+    p.add_argument("--gui", action="store_true",
+                   help="open the window (also what double-clicking the exe does)")
     p.add_argument("--check", action="store_true",
                    help="list which external tools (ffmpeg, fluidsynth, ...) were found, then exit")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -99,6 +102,12 @@ def review(xml: Path, musescore: Path | None, input_fn=input) -> None:
         print("MuseScore not found (use --musescore PATH); open the file in any score editor.")
     print("Fix any wrong notes, then use File > Export > MusicXML and overwrite that file")
     print("(MuseScore's plain Save makes a .mscz, which this tool does not read).")
+    if os.environ.get("SMV_GUI_CHILD") and input_fn is input:
+        from .gui import REVIEW_MARKER  # the window shows a Continue button
+
+        print(f"{REVIEW_MARKER}{xml.resolve()}", flush=True)
+        sys.stdin.readline()
+        return
     if not sys.stdin or not sys.stdin.isatty():
         if input_fn is input:
             print("No interactive terminal; continuing without waiting.")
@@ -192,26 +201,44 @@ def check_report(soundfont: Path | None = None) -> bool:
         line("Oemer", False, "not installed")
     au = omr.audiveris_path()
     line("Audiveris", au is not None, au or "optional, not found")
+    from .gui import tk_available
+
+    tk = tk_available()
+    line("Window", tk, "ready (double-click the exe or use --gui)" if tk else "tkinter missing")
     ms = find_musescore()
     line("MuseScore", ms is not None, str(ms) if ms else "optional, for the review step")
     return ff is not None and fs is not None and sf is not None
+
+
+def _opens_window(raw: list[str]) -> bool:
+    """Open the window instead of the CLI: the exe was double-clicked (or a
+    file was dropped on it) in Explorer, or run.py was started with no args."""
+    if os.environ.get("SMV_GUI_CHILD"):
+        return False
+    if getattr(sys, "frozen", False):
+        from .gui import owns_console
+
+        if not owns_console():
+            return False  # started from a terminal: keep the command line
+        return not raw or (len(raw) == 1 and Path(raw[0]).is_file())
+    return not raw and sys.stdin is not None and sys.stdin.isatty()
 
 
 def main(argv: list[str] | None = None, input_fn=input) -> int:
     raw = sys.argv[1:] if argv is None else argv
     if raw[:1] == [OEMER_FLAG]:  # frozen exe re-invoked as the Oemer worker
         return oemer_entry(raw[1:])
-    if getattr(sys, "frozen", False) and not raw:  # exe double-clicked / run bare
+    if raw[:1] == ["--gui"] or _opens_window(raw):
+        from .gui import run_gui
+
+        rest = [a for a in raw if a != "--gui"]
+        return run_gui(rest[0] if rest else None)
+    if getattr(sys, "frozen", False) and not raw:  # run bare from a terminal
         check_report()
         print()
         build_parser().print_help()
-        print("\nThis is a command-line tool: open a terminal (PowerShell) in this folder and")
-        print("run it with a file, e.g.  .\\sheet-music-visualizer.exe mysong.pdf")
-        if sys.stdin and sys.stdin.isatty():  # double-clicked: keep the window open
-            try:
-                input_fn("\nPress Enter to close... ")
-            except EOFError:
-                pass
+        print("\nRun it with a file, e.g.  .\\sheet-music-visualizer.exe mysong.pdf")
+        print("or open the window with  .\\sheet-music-visualizer.exe --gui")
         return 0
     parser = build_parser()
     args = parser.parse_args(raw)

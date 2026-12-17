@@ -15,23 +15,33 @@ the app.
 
 1. Unzip `sheet-music-visualizer-win64.zip` into a normal folder, for example
    `C:\smv`. Do not run it from inside the zip.
-2. Open PowerShell in that folder (in Explorer: right-click the folder >
-   Open in Terminal) and check that everything is found:
+2. Double-click `sheet-music-visualizer\sheet-music-visualizer.exe`. A window
+   opens (you can also drag a PDF or image onto the exe to open the window with
+   that file filled in).
+3. In the window:
+   - **Sheet music**: Browse to a PDF or image of one page (or a MusicXML file
+     you already fixed, which skips the note reading).
+   - **Save to folder**: defaults to an `out` folder next to your file.
+   - **Make**: MP4 video, a live preview only, MP4 then live preview, or the
+     MIDI file only. **Frame rate**: 60 or 30.
+   - **Pause after reading the notes**: opens the MusicXML in MuseScore (if
+     installed) and waits. Fix the notes, export MusicXML over the same file,
+     then press **Continue**.
+   - **Quick encode**: faster video encoding, slightly bigger file.
+   - Press **Start**. Messages and progress show at the bottom; reading the
+     notes takes a few minutes. When it is done, press **Open video**.
 
-   ```
-   .\sheet-music-visualizer\sheet-music-visualizer.exe --check
-   ```
+The command line still works the same way. From PowerShell in that folder:
 
-   ffmpeg, fluidsynth and SoundFont should say `bundled`.
-3. Run it on one page of music:
+```
+.\sheet-music-visualizer\sheet-music-visualizer.exe --check
+.\sheet-music-visualizer\sheet-music-visualizer.exe mysong.pdf
+```
 
-   ```
-   .\sheet-music-visualizer\sheet-music-visualizer.exe mysong.pdf
-   ```
+`--check` should say `bundled` for ffmpeg, fluidsynth and SoundFont. Output
+goes to `out\`: `mysong.musicxml`, `mysong.mid`, `mysong.mp4`. Use `--gui` to
+open the window from a terminal.
 
-   Output goes to `out\`: `mysong.musicxml`, `mysong.mid`, `mysong.mp4`.
-
-It is a command-line program: double-clicking the exe only shows the help.
 If Windows SmartScreen says "Windows protected your PC", click
 **More info > Run anyway** (the app is not code-signed).
 
@@ -139,6 +149,7 @@ py -3.11 -m venv .venv
 pip install -e .[dev]
 pip install --no-deps -r requirements-oemer.txt
 python run.py tests\data\sample.png
+python run.py     # no arguments: opens the window
 pytest            # fast tests
 pytest -m slow    # real OMR and MP4 tests (minutes)
 ```
