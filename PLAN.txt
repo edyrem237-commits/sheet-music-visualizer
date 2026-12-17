@@ -1,0 +1,172 @@
+SHEET MUSIC VISUALIZER - PLAN
+=============================
+
+BRIEF
+  Goal: `python run.py input.png|pdf` produces a MIDI file and a 1080p/60fps
+        falling-notes piano MP4 with piano audio, plus an optional live preview;
+        later shipped as a Windows .exe.
+  Scope:
+    - Input: single-page PDF or PNG (screenshots included), printed music.
+    - Pipeline: preprocess -> Oemer (Audiveris fallback) -> MusicXML ->
+      pause for MuseScore review -> music21 -> MIDI -> pygame frames over a
+      88-key keyboard -> fluidsynth audio -> ffmpeg MP4. Live preview window
+      synced to audio.
+  Audience: the repo owner; comfortable running a CLI.
+  Constraints:
+    - Windows 11, Python 3.11, ffmpeg on PATH.
+    - CLI first; Windows .exe (PyInstaller) in Phase 6.
+    - Repo: new, github.com/edyrem237-commits/sheet-music-visualizer; this
+      plan committed as PLAN.txt at repo root.
+  Priority: working end-to-end MVP first, then quality.
+  Out of scope: multi-page scores, handwritten music, a GUI.
+  Assumptions:
+    - Default soundfont: a free General MIDI piano SF2 the user downloads;
+      path set via config/CLI flag, not committed (licence + size).
+    - fluidsynth used via its CLI binary (Windows build on PATH) rather than
+      pyfluidsynth bindings, to avoid DLL issues.
+    - Audiveris fallback is optional: used only if installed and on PATH.
+    - Tests use pytest; OMR tests use a small committed sample image.
+
+DATA SHAPES (shared across phases)
+  Note = dataclass(pitch:int 21..108, start:float s, end:float s,
+                   velocity:int, hand:str "L"|"R"|"?")
+  Song = dataclass(notes:list[Note], tempo_bpm:float, duration:float)
+  preprocess(path) -> list[Path]      # cleaned PNG(s), 1 page
+  run_omr(png, engine="oemer") -> Path  # .musicxml
+  musicxml_to_midi(xml, out) -> Path
+  load_song(midi) -> Song
+  render_frames(song, theme, fps, size) -> Iterator[np.ndarray]
+
+
+PHASE 1: Repo and OMR   [status: todo]
+  Objective: image/PDF in, MusicXML out, from the CLI.
+  Context: pyproject.toml, .gitignore, PLAN.txt, src/smv/cli.py,
+           src/smv/preprocess.py, src/smv/omr.py, tests/, run.py
+  Tasks:
+    1. [S] Create repo layout, pyproject.toml (deps: oemer, music21,
+           pymupdf, opencv-python, numpy, pytest), run.py entry, PLAN.txt.
+    2. [S] Add .gitignore (.env, out/, *.sf2, *.mid, *.mp4, venv, build/,
+           dist/, oemer checkpoints).
+    3. [M] Implement preprocess.py: PDF page 1 -> PNG via pymupdf at 300 dpi;
+           PNG upscale small screenshots to ~2500 px width, grayscale,
+           binarize/deskew with OpenCV.
+    4. [L] Implement omr.py: run_omr() wrapping Oemer (subprocess
+           `oemer` CLI), first-run model download check, timeout, clear
+           error; Audiveris fallback if `audiveris` on PATH.
+    5. [M] Implement cli.py with argparse: `run.py INPUT [--out DIR]
+           [--engine oemer|audiveris]`; writes out/<name>.musicxml.
+    6. [S] Add tests: preprocess on a PDF and a small PNG (shape, dpi);
+           omr test on tests/data/sample.png marked slow.
+  Deliverable: `python run.py tests/data/sample.png` writes a MusicXML file.
+  Done when: pytest passes (fast tests); slow OMR test produces a
+             MusicXML that music21 parses with >0 notes; .gitignore in place.
+  Risk: Oemer on Windows/Python 3.11 (onnxruntime wheel, ~300 MB model
+        download on first run, slow on CPU). Mitigate: pin onnxruntime,
+        document first-run download; screenshots below ~150 dpi may fail.
+
+PHASE 2: MusicXML to MIDI with MuseScore review pause   [status: todo]
+  Objective: MusicXML -> MIDI, with a pause so the user can fix the score.
+  Context: src/smv/convert.py, src/smv/cli.py, tests/test_convert.py
+  Tasks:
+    1. [M] Implement convert.py: musicxml_to_midi() via music21; keep tempo
+           marks, default 100 bpm if none; staff 1 -> R, staff 2 -> L.
+    2. [S] Implement load_song(midi) -> Song (pretty_midi or mido read).
+    3. [M] Add review pause to cli.py: after OMR, print path, optionally
+           open in MuseScore (`--musescore PATH` or auto-detect in
+           Program Files), wait for Enter; `--no-review` skips.
+    4. [S] Add `--from-xml FILE` to start from an edited MusicXML.
+    5. [S] Add tests: tiny hand-written MusicXML fixture -> MIDI note count,
+           pitches, durations, hand tags.
+  Deliverable: `run.py input.png` stops for review, then writes out/<name>.mid.
+  Done when: tests pass; generated MIDI plays correctly in any player for
+             the sample page.
+  Risk: OMR output can be malformed MusicXML; catch music21 errors and
+        tell the user to fix in MuseScore.
+
+PHASE 3: Falling-notes renderer   [status: todo]
+  Objective: render Song to frames: notes falling onto an 88-key keyboard.
+  Context: src/smv/render.py, src/smv/keyboard.py, src/smv/theme.py,
+           tests/test_render.py, src/smv/convert.py (Song shape only)
+  Tasks:
+    1. [S] Implement theme.py: Theme dataclass (colors per hand, background,
+           key colors, note radius, lookahead seconds).
+    2. [M] Implement keyboard.py: 88-key geometry (x, width, is_black) for
+           a given width; draw keyboard with pressed-key highlight.
+    3. [L] Implement render.py: render_frames() using pygame Surface
+           (headless via SDL_VIDEODRIVER=dummy); notes as rounded rects
+           falling at constant speed; yields RGB numpy frames.
+    4. [M] Add active-note lookup per frame (sorted notes + bisect window,
+           not full scan) for 60 fps at 1080p.
+    5. [M] Add `--preview-png` CLI flag writing a few still frames.
+    6. [S] Add tests: key geometry (52 white, 36 black, no overlap), frame
+           shape 1080x1920x3, a note at t lands on the right key x.
+  Deliverable: still frames of the sample song look like Synthesia.
+  Done when: tests pass; rendering 10 s of song takes < 30 s on CPU.
+  Risk: per-frame pygame draw cost at 1080p60; measure before optimizing.
+
+PHASE 4: Audio and MP4   [status: todo]
+  Objective: full MP4 at 1080p/60fps with synced piano audio.
+  Context: src/smv/audio.py, src/smv/encode.py, src/smv/cli.py,
+           tests/test_encode.py, src/smv/render.py (interface only)
+  Tasks:
+    1. [S] Implement audio.py: midi -> WAV via fluidsynth CLI with
+           `--soundfont` path (or SMV_SOUNDFONT env var); 44.1 kHz.
+    2. [M] Implement encode.py: pipe raw RGB frames to ffmpeg stdin
+           (libx264, yuv420p, 60 fps, crf 18), mux the WAV.
+    3. [M] Add lead-in (2 s) so first notes fall before sounding; offset
+           audio to match.
+    4. [M] Wire cli.py end to end: input -> MusicXML -> review -> MIDI ->
+           WAV -> MP4; check ffmpeg/fluidsynth/soundfont at start.
+    5. [S] Add tests: encode 1 s of blank frames + silent WAV -> ffprobe
+           reports 1920x1080, 60 fps, audio stream present.
+  Deliverable: `run.py input.png` writes out/<name>.mid and out/<name>.mp4.
+  Done when: tests pass; sample MP4 plays with notes hitting keys in sync
+             with audio (within 1 frame by visual check).
+  Risk: fluidsynth Windows binary + soundfont not bundled; give clear
+        setup error. Audio/video drift: derive both from the same timeline.
+
+PHASE 5: Live playback   [status: todo]
+  Objective: real-time preview window synced to audio.
+  Context: src/smv/player.py, src/smv/render.py, src/smv/cli.py
+  Tasks:
+    1. [M] Refactor render.py so one draw_frame(song, t, surface) serves
+           both offline render and live window.
+    2. [M] Implement player.py: pygame window, play rendered WAV with
+           pygame.mixer, clock frames off mixer position.
+    3. [M] Add controls: space pause/resume, left/right seek 5 s,
+           up/down speed (video only), esc quit.
+    4. [S] Add `--play` CLI flag (live only) and `--play-after` (after MP4).
+    5. [S] Add test: draw_frame output unchanged vs Phase 3 frame (regression).
+  Deliverable: `run.py input.png --play` opens a synced live preview.
+  Done when: tests pass; preview runs ~60 fps on the sample with audio in
+             sync after 1 minute and after seeks.
+  Risk: mixer position accuracy on Windows; fall back to perf_counter
+        anchored at play start.
+
+PHASE 6: Windows exe and README   [status: todo]
+  Objective: one-folder Windows build plus setup docs.
+  Context: smv.spec, scripts/build_exe.ps1, README.md, pyproject.toml
+  Tasks:
+    1. [L] Write PyInstaller spec (one-folder): collect oemer models,
+           onnxruntime DLLs, music21 corpus excluded, pygame SDL DLLs.
+    2. [M] Write scripts/build_exe.ps1: venv, install, pre-download Oemer
+           checkpoints, run PyInstaller, zip dist.
+    3. [M] Write README: install, ffmpeg/fluidsynth/soundfont setup,
+           MuseScore review step, CLI flags, input tips (300 dpi, 1 page).
+    4. [S] Add `--version` and a startup dependency check in the exe.
+    5. [S] Smoke-test exe on a clean folder: sample.png -> MP4.
+  Deliverable: dist/sheet-music-visualizer/ zip + README.
+  Done when: exe runs on Windows 11 without Python installed and produces
+             the sample MP4.
+  Risk: exe size (likely 500 MB-1 GB with Oemer models + onnxruntime);
+        one-folder build to keep startup fast. Antivirus false positives.
+
+LATER (not in this plan)
+  - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
+    MIDI input from a keyboard, YouTube-ready intro/outro.
+
+NEXT ACTION: Phase 1, task 1: create repo layout, pyproject.toml and run.py.
+
+LOG
+  2026-12-17: Plan written. Phases and sizing approved by user.
+  2026-12-17: Private repo created by user; PLAN.txt committed to main.
