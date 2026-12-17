@@ -10,42 +10,44 @@ sample.png  ->  OMR (Oemer)  ->  MusicXML  ->  [you fix it in MuseScore]  ->  MI
 
 ## Quick start (Windows app)
 
-1. Unzip `sheet-music-visualizer-win64.zip` anywhere (not under
-   `C:\Program Files`: Oemer writes its model files next to itself).
-2. Install the helpers (see [Setup](#setup)): ffmpeg, fluidsynth and a SoundFont.
-3. Open a terminal in the unzipped folder and check everything is found:
+Nothing else to install: ffmpeg, fluidsynth and a piano SoundFont are inside
+the app.
+
+1. Unzip `sheet-music-visualizer-win64.zip` into a normal folder, for example
+   `C:\smv`. Do not run it from inside the zip.
+2. Open PowerShell in that folder (in Explorer: right-click the folder >
+   Open in Terminal) and check that everything is found:
 
    ```
-   sheet-music-visualizer\sheet-music-visualizer.exe --check
+   .\sheet-music-visualizer\sheet-music-visualizer.exe --check
    ```
 
-4. Run it on one page of music:
+   ffmpeg, fluidsynth and SoundFont should say `bundled`.
+3. Run it on one page of music:
 
    ```
-   sheet-music-visualizer\sheet-music-visualizer.exe mysong.pdf --soundfont C:\sf2\FluidR3_GM.sf2
+   .\sheet-music-visualizer\sheet-music-visualizer.exe mysong.pdf
    ```
 
    Output goes to `out\`: `mysong.musicxml`, `mysong.mid`, `mysong.mp4`.
 
-## Setup
+It is a command-line program: double-clicking the exe only shows the help.
+If Windows SmartScreen says "Windows protected your PC", click
+**More info > Run anyway** (the app is not code-signed).
 
-| Tool | Needed for | How to get it |
+## Optional tools and overrides
+
+| Tool | Default | Override |
 |---|---|---|
-| ffmpeg | MP4 output | `winget install ffmpeg`, or a build from ffmpeg.org, on PATH |
-| fluidsynth | piano audio | Zip from github.com/FluidSynth/fluidsynth/releases (`*win10-x64*.zip`). Add its `bin` folder to PATH or set `SMV_FLUIDSYNTH` to `fluidsynth.exe` |
-| SoundFont (.sf2) | piano audio | Any General MIDI SoundFont, for example FluidR3_GM.sf2 or a Salamander Grand Piano .sf2. Pass `--soundfont PATH` or set `SMV_SOUNDFONT` |
-| MuseScore 4 (optional) | review step | musescore.org. Found automatically in Program Files, or pass `--musescore PATH` |
-| Audiveris (optional) | fallback OMR engine | Used only if `audiveris` is on PATH |
+| ffmpeg | bundled (GPLv3 build with x264) | `SMV_FFMPEG` = path to ffmpeg.exe |
+| fluidsynth | bundled (official release) | `SMV_FLUIDSYNTH` = path to fluidsynth.exe |
+| SoundFont | bundled Upright Piano KW (FreePats, CC0) | `--soundfont PATH` or `SMV_SOUNDFONT` |
+| MuseScore 4 | optional, for the review step | found in Program Files, or `--musescore PATH` |
+| Audiveris | optional fallback OMR engine | used if `audiveris` is on PATH |
 
-To set the SoundFont once instead of passing it every time:
-
-```
-setx SMV_SOUNDFONT "C:\sf2\FluidR3_GM.sf2"
-```
-
-`--check` lists what was found. If something is missing, the program stops
-before the slow OMR step and says what to install. `--no-video` stops at the
-MIDI file and needs none of the helpers.
+For a different piano sound, pass any General MIDI `.sf2` (for example a
+Salamander Grand Piano SoundFont) with `--soundfont`. Licences of the bundled
+tools are in `THIRD_PARTY_LICENSES.txt` and `licenses\` next to the exe.
 
 ## The review step (MuseScore)
 
@@ -104,7 +106,10 @@ speed (other than 1x plays muted), **Esc** quit.
 
 ## Running from source
 
-Python 3.11:
+Python 3.11. ffmpeg comes with the `imageio-ffmpeg` package; fluidsynth and a
+SoundFont must be on PATH / set with `SMV_FLUIDSYNTH` and `SMV_SOUNDFONT`
+(or run `scripts\build_exe.ps1` once, which downloads both into `vendor\`
+where the source version finds them too).
 
 ```
 py -3.11 -m venv .venv
@@ -126,12 +131,13 @@ model, and OpenCV 5 breaks it. `pyproject.toml` pins working versions.
 powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
 ```
 
-This makes a build venv, installs everything, downloads Oemer's models into
-the package, runs PyInstaller with `smv.spec` (one-folder, no UPX) and writes
+This makes a build venv, installs everything, downloads Oemer's models,
+the latest FluidSynth Windows release and the Upright Piano KW SoundFont,
+runs PyInstaller with `smv.spec` (one-folder, no UPX) and writes
 `dist\sheet-music-visualizer-win64.zip`. The GitHub Actions workflow
 `windows-exe.yml` does the same on `windows-latest` and runs the sample page
-through the exe with no Python on PATH.
+through the exe with nothing on PATH but Windows itself.
 
-The folder is large (several hundred MB: Oemer's models, onnxruntime, OpenCV,
-SciPy). Some antivirus tools flag new PyInstaller apps; the build does not use
+The zip is about 390 MB (Oemer's models, onnxruntime, OpenCV, SciPy, ffmpeg,
+fluidsynth and the SoundFont). Some antivirus tools flag new PyInstaller apps; the build does not use
 UPX packing, which reduces that.

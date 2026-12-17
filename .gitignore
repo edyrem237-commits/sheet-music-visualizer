@@ -28,3 +28,4 @@ checkpoints/
 *_teaser.png
 *.pkl
 .venv-build/
+vendor/

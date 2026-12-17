@@ -166,18 +166,25 @@ def _video_stage(args, song, mid: Path, out_dir: Path) -> Path:
 
 def check_report(soundfont: Path | None = None) -> bool:
     """Print which external tools were found. Returns True if MP4 output works."""
-    from . import audio, encode, omr
+    from . import audio, bundle, encode, omr
 
     def line(name, ok, detail):
         print(f"  [{'ok' if ok else '--'}] {name:<11} {detail}")
 
+    def where(found, bundled) -> str:
+        return "bundled" if bundled is not None and str(found) == str(bundled) else str(found)
+
     print(f"sheet-music-visualizer {__version__}")
     ff = encode.find_ffmpeg()
-    line("ffmpeg", ff is not None, ff or "not found on PATH (needed for MP4)")
+    line("ffmpeg", ff is not None,
+         where(ff, encode.bundled_ffmpeg()) if ff else "not found (needed for MP4)")
     fs = audio.find_fluidsynth()
-    line("fluidsynth", fs is not None, fs or "not found on PATH or SMV_FLUIDSYNTH (needed for audio)")
+    line("fluidsynth", fs is not None,
+         where(fs, bundle.bundled_fluidsynth()) if fs else "not found (needed for audio)")
     sf = audio.find_soundfont(soundfont)
-    line("SoundFont", sf is not None, str(sf) if sf else "set SMV_SOUNDFONT or pass --soundfont")
+    line("SoundFont", sf is not None,
+         (where(sf, bundle.bundled_soundfont()) + (f" ({sf.name})" if sf == bundle.bundled_soundfont() else ""))
+         if sf else "none: pass --soundfont or set SMV_SOUNDFONT")
     if omr.oemer_available():
         missing = omr.oemer_checkpoints_missing()
         line("Oemer", True, "models ready" if not missing else "models download on first run (~110 MB)")

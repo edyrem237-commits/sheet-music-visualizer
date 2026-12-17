@@ -8,6 +8,8 @@ import subprocess
 import wave
 from pathlib import Path
 
+from . import bundle
+
 SAMPLE_RATE = 44100
 GAIN = 0.8
 SOUNDFONT_ENV = "SMV_SOUNDFONT"
@@ -19,18 +21,19 @@ class AudioError(RuntimeError):
 
 
 def find_fluidsynth() -> str | None:
-    """fluidsynth executable: $SMV_FLUIDSYNTH, else PATH."""
+    """fluidsynth executable: $SMV_FLUIDSYNTH, else the bundled copy, else PATH."""
     env = os.environ.get(FLUIDSYNTH_ENV)
     if env:
         return env if Path(env).exists() else None
-    return shutil.which("fluidsynth")
+    bundled = bundle.bundled_fluidsynth()
+    return str(bundled) if bundled else shutil.which("fluidsynth")
 
 
 def find_soundfont(explicit: str | Path | None = None) -> Path | None:
-    """SoundFont path: --soundfont, else $SMV_SOUNDFONT."""
+    """SoundFont: --soundfont, else $SMV_SOUNDFONT, else the bundled piano."""
     cand = explicit or os.environ.get(SOUNDFONT_ENV)
     if not cand:
-        return None
+        return bundle.bundled_soundfont()
     p = Path(cand).expanduser()
     return p if p.is_file() else None
 
@@ -40,9 +43,9 @@ def check_audio_tools(soundfont: str | Path | None) -> tuple[str, Path]:
     fs = find_fluidsynth()
     if fs is None:
         raise AudioError(
-            "fluidsynth not found. Install it (Windows: download the release zip from "
-            "github.com/FluidSynth/fluidsynth/releases and add its bin folder to PATH), "
-            f"or set {FLUIDSYNTH_ENV} to fluidsynth.exe. Use --no-video to stop at MIDI."
+            "fluidsynth not found (the Windows app ships its own copy; from source, "
+            "download it from github.com/FluidSynth/fluidsynth/releases and add its bin "
+            f"folder to PATH, or set {FLUIDSYNTH_ENV}). Use --no-video to stop at MIDI."
         )
     sf = find_soundfont(soundfont)
     if sf is None:

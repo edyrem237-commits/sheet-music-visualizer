@@ -21,6 +21,8 @@ jobs:
       - name: Build exe
         shell: pwsh
         run: ./scripts/build_exe.ps1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Unit tests (Windows)
         shell: pwsh
@@ -31,38 +33,36 @@ jobs:
           SDL_VIDEODRIVER: dummy
           SDL_AUDIODRIVER: dummy
 
-      - name: Get ffmpeg, fluidsynth and a small SoundFont
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          New-Item -ItemType Directory tools | Out-Null
-          choco install ffmpeg -y --no-progress
-          gh release download -R FluidSynth/fluidsynth --pattern "*win10-x64*.zip" -D tools
-          Expand-Archive (Get-ChildItem tools\*.zip | Select-Object -First 1).FullName tools\fluidsynth
-          $fs = (Get-ChildItem tools\fluidsynth -Recurse -Filter fluidsynth.exe | Select-Object -First 1).DirectoryName
-          "FS_BIN=$fs" | Out-File $env:GITHUB_ENV -Append
-          Invoke-WebRequest https://raw.githubusercontent.com/FluidSynth/fluidsynth/master/sf2/VintageDreamsWaves-v2.sf2 -OutFile tools\test.sf2
-          $ff = Split-Path (Get-Command ffmpeg).Source
-          "FF_BIN=$ff" | Out-File $env:GITHUB_ENV -Append
-
-      - name: Smoke test exe from a clean folder without Python
+      - name: Smoke test exe in a clean folder with nothing installed
         shell: pwsh
         run: |
           $clean = "$env:RUNNER_TEMP\clean"
           New-Item -ItemType Directory $clean | Out-Null
           Expand-Archive dist\sheet-music-visualizer-win64.zip $clean
           Copy-Item tests\data\sample.png $clean
-          # Only Windows, ffmpeg and fluidsynth on PATH: no Python anywhere.
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:FF_BIN;$env:FS_BIN"
-          $env:SMV_SOUNDFONT = "$PWD\tools\test.sf2"
+          # Only Windows itself on PATH: no Python, ffmpeg, fluidsynth or SoundFont.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:SMV_* -ErrorAction SilentlyContinue
           Set-Location $clean
-          if (Get-Command python -ErrorAction SilentlyContinue) { throw "python still on PATH" }
-          .\sheet-music-visualizer\sheet-music-visualizer.exe --check
-          .\sheet-music-visualizer\sheet-music-visualizer.exe sample.png --no-review --preset veryfast
+          foreach ($t in "python", "ffmpeg", "fluidsynth") {
+            if (Get-Command $t -ErrorAction SilentlyContinue) { throw "$t is on PATH" }
+          }
+          $app = ".\sheet-music-visualizer\sheet-music-visualizer.exe"
+          $check = & $app --check | Out-String
+          Write-Host $check
+          if ($LASTEXITCODE -ne 0) { throw "--check failed" }
+          foreach ($t in "ffmpeg", "fluidsynth", "SoundFont") {
+            if ($check -notmatch "\[ok\] $t\s+bundled") { throw "$t is not bundled" }
+          }
+          & $app sample.png --no-review --preset veryfast
           if ($LASTEXITCODE -ne 0) { throw "exe failed" }
-          & "$env:FF_BIN\ffprobe.exe" -v error -show_entries stream=codec_type,width,height,r_frame_rate -of compact out\sample.mp4
           if (-not (Test-Path out\sample.mp4)) { throw "no MP4" }
+          $ff = (Get-ChildItem sheet-music-visualizer\_internal\imageio_ffmpeg\binaries\ffmpeg-*.exe).FullName
+          $info = & $ff -hide_banner -i out\sample.mp4 2>&1 | Out-String
+          Write-Host $info
+          if ($info -notmatch "1920x1080" -or $info -notmatch "60 fps" -or $info -notmatch "Audio:") { throw "MP4 is not 1080p60 with audio" }
+          Get-ChildItem sheet-music-visualizer\licenses | Format-Table Name, Length
+          $global:LASTEXITCODE = 0  # ffmpeg -i without an output exits 1 by design
 
       - uses: actions/upload-artifact@v4
         with:

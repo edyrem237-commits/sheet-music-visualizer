@@ -25,6 +25,18 @@ datas += copy_metadata("onnxruntime")
 datas += collect_data_files("music21", excludes=["corpus/**", "**/__pycache__/**"])
 hiddenimports += ["music21.musicxml.xmlToM21", "music21.midi.translate"]
 
+# ffmpeg binary from imageio-ffmpeg (GPLv3 build with libx264).
+datas += collect_data_files("imageio_ffmpeg", subdir="binaries")
+
+# fluidsynth and the piano SoundFont, downloaded into vendor/ by
+# scripts/build_exe.ps1. Found at runtime by smv.bundle under _internal/tools.
+for sub in ("fluidsynth", "soundfonts"):
+    src = os.path.join("vendor", sub)
+    if os.path.isdir(src):
+        datas.append((src, os.path.join("tools", sub)))
+    else:
+        print(f"WARNING: {src} missing; the app will need it installed separately")
+
 # scikit-learn models are unpickled by Oemer.
 hiddenimports += collect_submodules("sklearn.svm") + collect_submodules("sklearn.ensemble")
 hiddenimports += collect_submodules("sklearn.tree") + collect_submodules("sklearn.neighbors")

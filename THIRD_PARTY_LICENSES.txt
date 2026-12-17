@@ -1,0 +1,29 @@
+Third-party software shipped in the Windows app
+===============================================
+
+sheet-music-visualizer runs the programs below as separate processes. Their
+full licence texts are in the licenses\ folder next to this file.
+
+ffmpeg  (_internal\imageio_ffmpeg\binaries\ffmpeg-win-x86_64-*.exe)
+  Licence: GNU General Public License v3 (static build including libx264).
+  Licence text: licenses\ffmpeg-GPLv3.txt
+  Binary from the imageio-ffmpeg Python package (BSD-2-Clause wrapper):
+    https://github.com/imageio/imageio-ffmpeg
+  Source code: https://ffmpeg.org/download.html  (and https://code.videolan.org/videolan/x264)
+  The build configuration is printed by: ffmpeg-win-x86_64-*.exe -version
+
+FluidSynth  (_internal\tools\fluidsynth\bin\)
+  Licence: GNU Lesser General Public License v2.1, unmodified official
+  Windows release binaries and their DLLs.
+  Licence text: licenses\fluidsynth-LGPL-2.1.txt
+  Version, binary and source links: licenses\fluidsynth-source.txt
+  Source code: https://github.com/FluidSynth/fluidsynth
+
+Upright Piano KW SoundFont  (_internal\tools\soundfonts\*.sf2)
+  By FreePats. Licence: Creative Commons CC0 1.0 (public domain dedication).
+  https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+
+Python packages bundled by PyInstaller (Oemer, onnxruntime, OpenCV, NumPy,
+SciPy, scikit-learn, music21, PyMuPDF, pygame, mido, Pillow, matplotlib)
+keep their own licences; see each project. PyMuPDF is AGPL-3.0, music21 is
+BSD-3-Clause, pygame is LGPL-2.1, Oemer is MIT.

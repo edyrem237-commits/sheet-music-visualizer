@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -15,8 +16,26 @@ class EncodeError(RuntimeError):
     pass
 
 
+FFMPEG_ENV = "SMV_FFMPEG"
+
+
+def bundled_ffmpeg() -> str | None:
+    """ffmpeg binary shipped in the imageio-ffmpeg package (GPLv3 build with x264)."""
+    try:
+        import imageio_ffmpeg
+    except ImportError:
+        return None
+    d = Path(imageio_ffmpeg.__file__).parent / "binaries"
+    exes = sorted(p for p in d.glob("ffmpeg-*") if p.is_file() and p.suffix not in (".md", ".py"))
+    return str(exes[0]) if exes else None
+
+
 def find_ffmpeg() -> str | None:
-    return shutil.which("ffmpeg")
+    """ffmpeg: $SMV_FFMPEG, else the bundled binary, else PATH."""
+    env = os.environ.get(FFMPEG_ENV)
+    if env:
+        return env if Path(env).exists() else None
+    return bundled_ffmpeg() or shutil.which("ffmpeg")
 
 
 def check_ffmpeg() -> str:
