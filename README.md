@@ -104,6 +104,28 @@ speed (other than 1x plays muted), **Esc** quit.
 - Oemer takes about 3 to 5 minutes per page on a CPU. The first run downloads
   its models (about 110 MB) unless the app was built with them.
 
+### Screenshot tips
+
+The command is the same for any image (`sheet-music-visualizer.exe song.png`);
+what matters is the picture. Oemer needs to see all five lines of every staff.
+
+- **Zoom in before you take it.** Zoom your score viewer or PDF reader to
+  150-200% so staff lines are at least about 10 px apart (roughly 40 px
+  from the top to the bottom line of one staff). Bigger is better.
+- **Crop to the music.** Leave out window borders, toolbars, the mouse
+  pointer, page shadows and anything overlapping the staves. A little white
+  margin around the music is fine.
+- **One system or a few per image.** A single row (or a grand staff pair) up
+  to one full page works; split long scores into several images.
+- **Plain background.** White or light grey works best; dark mode is
+  handled but plain black-on-white is safest. No highlights or colour marks.
+- **Use PNG, not JPG** (JPG blurs thin lines), and take it straight from
+  the screen, not a phone photo of a screen.
+- **A PDF beats a screenshot.** If the score is a PDF, pass the PDF itself.
+
+If OMR still fails, the error says why and the full Oemer output is in
+`out/work/<name>_oemer.log`.
+
 ## Running from source
 
 Python 3.11. ffmpeg comes with the `imageio-ffmpeg` package; fluidsynth and a
