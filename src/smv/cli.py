@@ -1,59 +1,146 @@
-"""Command line: python run.py INPUT [--out DIR] [--engine oemer|audiveris]."""
+"""Command line.
+
+  python run.py INPUT [--out DIR] [--engine oemer|audiveris] [--no-review]
+  python run.py --from-xml FILE.musicxml [--out DIR]
+"""
 
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 from . import __version__
+from .convert import ConvertError, load_song, musicxml_to_midi
 from .omr import DEFAULT_TIMEOUT, ENGINES, OMRError, run_omr
 from .preprocess import PreprocessError, preprocess
 
 SUPPORTED = {".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
+XML_SUFFIXES = {".musicxml", ".xml", ".mxl"}
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="run.py",
-        description="Sheet music (PDF or image, one page) -> MusicXML.",
+        description="Sheet music (PDF or image, one page) -> MusicXML -> MIDI.",
     )
-    p.add_argument("input", type=Path, help="PDF, PNG or JPG of printed sheet music")
+    p.add_argument("input", type=Path, nargs="?", help="PDF, PNG or JPG of printed sheet music")
+    p.add_argument("--from-xml", type=Path, metavar="FILE",
+                   help="skip OMR and start from an (edited) MusicXML file")
     p.add_argument("--out", type=Path, default=Path("out"), help="output folder (default: out)")
     p.add_argument("--engine", choices=ENGINES, default="oemer", help="OMR engine (default: oemer)")
     p.add_argument("--no-fallback", action="store_true",
                    help="do not try the other engine if the first one fails")
     p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
                    help=f"OMR timeout in seconds (default: {DEFAULT_TIMEOUT})")
+    p.add_argument("--no-review", action="store_true",
+                   help="do not pause after OMR to review the MusicXML")
+    p.add_argument("--musescore", type=Path, metavar="PATH",
+                   help="MuseScore executable to open the MusicXML for review "
+                        "(default: auto-detect)")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+# ---------------------------------------------------------------- review ---
+
+def find_musescore(explicit: Path | None = None) -> Path | None:
+    """MuseScore executable: --musescore, PATH, or the usual Windows installs."""
+    if explicit:
+        return explicit if explicit.exists() else None
+    for name in ("MuseScore4", "MuseScore3", "mscore4portable", "mscore", "musescore"):
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    for env in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"):
+        base = os.environ.get(env)
+        if not base:
+            continue
+        for ver in ("4", "3"):
+            exe = Path(base, f"MuseScore {ver}", "bin", f"MuseScore{ver}.exe")
+            if exe.exists():
+                return exe
+    return None
+
+
+def review(xml: Path, musescore: Path | None, input_fn=input) -> None:
+    """Pause so the user can fix the MusicXML before it is converted."""
+    print()
+    print(f"MusicXML written to: {xml.resolve()}")
+    if musescore:
+        try:
+            subprocess.Popen([str(musescore), str(xml.resolve())])
+            print(f"Opened in MuseScore ({musescore.name}).")
+        except OSError as e:
+            print(f"Could not start MuseScore ({e}); open the file yourself.")
+    else:
+        print("MuseScore not found (use --musescore PATH); open the file in any score editor.")
+    print("Fix any wrong notes, then use File > Export > MusicXML and overwrite that file")
+    print("(MuseScore's plain Save makes a .mscz, which this tool does not read).")
+    if not sys.stdin or not sys.stdin.isatty():
+        if input_fn is input:
+            print("No interactive terminal; continuing without waiting.")
+            return
+    input_fn("Press Enter to continue to MIDI... ")
+
+
+# ------------------------------------------------------------------ main ---
+
+def _run_omr_stage(args, out_dir: Path) -> Path:
     src: Path = args.input
-    if src.suffix.lower() not in SUPPORTED:
-        print(f"Error: unsupported file type {src.suffix!r}. Use PDF, PNG or JPG.", file=sys.stderr)
-        return 2
+    work = out_dir / "work"
+    print(f"Preprocessing {src} ...")
+    clean = preprocess(src, work)[0]
+    print(f"Running OMR ({args.engine}); this can take several minutes on CPU ...")
+    xml = run_omr(clean, engine=args.engine, out_dir=work, timeout=args.timeout,
+                  fallback=not args.no_fallback)
+    final = out_dir / f"{src.stem}.musicxml"
+    shutil.copyfile(xml, final)
+    return final
+
+
+def main(argv: list[str] | None = None, input_fn=input) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if (args.input is None) == (args.from_xml is None):
+        parser.error("give either INPUT or --from-xml FILE (not both)")
 
     out_dir: Path = args.out
-    work = out_dir / "work"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
     try:
-        t0 = time.perf_counter()
-        print(f"Preprocessing {src} ...")
-        clean = preprocess(src, work)[0]
-        print(f"Running OMR ({args.engine}); this can take several minutes on CPU ...")
-        xml = run_omr(clean, engine=args.engine, out_dir=work, timeout=args.timeout,
-                      fallback=not args.no_fallback)
-        final = out_dir / f"{src.stem}.musicxml"
-        shutil.copyfile(xml, final)
-    except (PreprocessError, OMRError) as e:
+        if args.from_xml:
+            xml = args.from_xml
+            if xml.suffix.lower() not in XML_SUFFIXES:
+                print(f"Error: --from-xml expects .musicxml/.xml/.mxl, got {xml.suffix!r}",
+                      file=sys.stderr)
+                return 2
+            if not xml.exists():
+                print(f"Error: not found: {xml}", file=sys.stderr)
+                return 2
+        else:
+            if args.input.suffix.lower() not in SUPPORTED:
+                print(f"Error: unsupported file type {args.input.suffix!r}. Use PDF, PNG or JPG.",
+                      file=sys.stderr)
+                return 2
+            xml = _run_omr_stage(args, out_dir)
+            print(f"Wrote {xml}  ({time.perf_counter() - t0:.0f} s)")
+            if not args.no_review:
+                review(xml, find_musescore(args.musescore), input_fn)
+
+        mid = musicxml_to_midi(xml, out_dir / f"{xml.stem}.mid")
+        song = load_song(mid)
+    except (PreprocessError, OMRError, ConvertError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
-    print(f"Wrote {final}  ({time.perf_counter() - t0:.0f} s)")
-    print("Review it in MuseScore before converting; OMR output often needs fixes.")
+    hands = {h: sum(n.hand == h for n in song.notes) for h in ("R", "L", "?")}
+    print(f"Wrote {mid}: {len(song.notes)} notes (R {hands['R']}, L {hands['L']}"
+          + (f", ? {hands['?']}" if hands["?"] else "")
+          + f"), {song.duration:.1f} s at {song.tempo_bpm:.0f} bpm")
     return 0
 
 

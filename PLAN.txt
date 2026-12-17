@@ -64,7 +64,7 @@ PHASE 1: Repo and OMR   [status: done]
         download on first run, slow on CPU). Mitigate: pin onnxruntime,
         document first-run download; screenshots below ~150 dpi may fail.
 
-PHASE 2: MusicXML to MIDI with MuseScore review pause   [status: todo]
+PHASE 2: MusicXML to MIDI with MuseScore review pause   [status: done]
   Objective: MusicXML -> MIDI, with a pause so the user can fix the score.
   Context: src/smv/convert.py, src/smv/cli.py, tests/test_convert.py
   Tasks:
@@ -165,7 +165,7 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: Phase 2, task 1: implement convert.py musicxml_to_midi() via music21.
+NEXT ACTION: Phase 3, task 1: implement theme.py Theme dataclass.
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
@@ -179,3 +179,14 @@ LOG
     notes -> 37/37). Outputs: out/<name>.musicxml, intermediates in out/work/.
     Added --no-fallback, --timeout, --version. Sample score is original
     (tests/data/sample.ly, LilyPond). Oemer: ~3.5 min/page on 4 CPU cores.
+  2026-12-17: Phase 2 done. Song/Note live in convert.py. MIDI is type 1:
+    Conductor (tempo) + "Right Hand" ch0 + "Left Hand" ch1 (+ "Unassigned" ch2);
+    load_song reads hand from track name. Written with mido (new dep), notes
+    and ties from music21. Oemer's hard-coded <sound tempo="90"> is ignored;
+    only printed metronome marks count, else 100 bpm. Oemer writes no time
+    signature, so a warning flags bars whose length differs from the usual
+    bar (sample: bass bar 3 misread, +3 beats). After fixing that bar the
+    sample MIDI matches LilyPond's reference MIDI exactly (37 notes).
+    Review pause: opens MuseScore if found, tells user to Export > MusicXML
+    over the same file, waits for Enter; skipped when stdin is not a terminal.
+    Added --musescore PATH; --from-xml accepts .musicxml/.xml/.mxl.
