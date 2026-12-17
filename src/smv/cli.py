@@ -26,7 +26,7 @@ XML_SUFFIXES = {".musicxml", ".xml", ".mxl"}
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="run.py",
-        description="Sheet music (PDF or image, one page) -> MusicXML -> MIDI.",
+        description="Sheet music (PDF or image, one page) -> MusicXML -> MIDI -> falling notes.",
     )
     p.add_argument("input", type=Path, nargs="?", help="PDF, PNG or JPG of printed sheet music")
     p.add_argument("--from-xml", type=Path, metavar="FILE",
@@ -42,6 +42,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--musescore", type=Path, metavar="PATH",
                    help="MuseScore executable to open the MusicXML for review "
                         "(default: auto-detect)")
+    p.add_argument("--preview-png", action="store_true",
+                   help="also write a few still frames of the falling-notes video")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return p
 
@@ -141,6 +143,11 @@ def main(argv: list[str] | None = None, input_fn=input) -> int:
     print(f"Wrote {mid}: {len(song.notes)} notes (R {hands['R']}, L {hands['L']}"
           + (f", ? {hands['?']}" if hands["?"] else "")
           + f"), {song.duration:.1f} s at {song.tempo_bpm:.0f} bpm")
+    if args.preview_png:
+        from .render import save_preview_pngs  # imports pygame
+
+        for p in save_preview_pngs(song, out_dir, mid.stem):
+            print(f"Wrote {p}")
     return 0
 
 

@@ -112,3 +112,8 @@ def test_suspicious_measures_without_time_signature():
         p.append(m)
     s.insert(0, p)
     assert cv.suspicious_measures(s) == [3]
+
+
+def test_cli_preview_png(tmp_path):
+    assert main(["--from-xml", str(FIXTURE), "--out", str(tmp_path), "--preview-png"]) == 0
+    assert len(list(tmp_path.glob("two_hands_preview_*.png"))) == 4

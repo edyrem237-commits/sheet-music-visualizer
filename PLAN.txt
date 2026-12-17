@@ -83,7 +83,7 @@ PHASE 2: MusicXML to MIDI with MuseScore review pause   [status: done]
   Risk: OMR output can be malformed MusicXML; catch music21 errors and
         tell the user to fix in MuseScore.
 
-PHASE 3: Falling-notes renderer   [status: todo]
+PHASE 3: Falling-notes renderer   [status: done]
   Objective: render Song to frames: notes falling onto an 88-key keyboard.
   Context: src/smv/render.py, src/smv/keyboard.py, src/smv/theme.py,
            tests/test_render.py, src/smv/convert.py (Song shape only)
@@ -165,7 +165,7 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: Phase 3, task 1: implement theme.py Theme dataclass.
+NEXT ACTION: Phase 4, task 1: implement audio.py midi -> WAV via fluidsynth CLI.
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
@@ -190,3 +190,13 @@ LOG
     Review pause: opens MuseScore if found, tells user to Export > MusicXML
     over the same file, waits for Enter; skipped when stdin is not a terminal.
     Added --musescore PATH; --from-xml accepts .musicxml/.xml/.mxl.
+  2026-12-17: Phase 3 done. pygame (new dep) headless via SDL_VIDEODRIVER=dummy.
+    FrameRenderer(song, theme, size) draws any time t (background drawn once;
+    bisect window over notes sorted by start, bounded by longest note);
+    frame(t) -> (H,W,3) uint8 via pygame.image.tobytes, ready to pipe to
+    ffmpeg. render_frames(song, theme, fps, size, start, end) yields frames
+    for t = start + i/fps (end defaults to song end + 1 s); Phase 4 lead-in
+    can pass a negative start. Phase 5's draw_frame can wrap
+    FrameRenderer.draw. Speed: 10 s at 1080p60 in ~6.5 s on 1 CPU core.
+    Colours: right hand green, left blue, unknown purple. --preview-png writes
+    4 stills to out/<name>_preview_NN.png.
