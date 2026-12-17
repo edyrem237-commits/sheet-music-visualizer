@@ -18,6 +18,7 @@ dependencies = [
     "scipy",
     "scikit-learn>=1.2",
     "matplotlib",
+    "typing-extensions",
     "music21>=9.1",
     "pymupdf>=1.24",
     "mido>=1.3",
