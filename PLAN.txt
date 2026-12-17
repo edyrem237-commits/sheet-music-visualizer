@@ -143,7 +143,7 @@ PHASE 5: Live playback   [status: done]
   Risk: mixer position accuracy on Windows; fall back to perf_counter
         anchored at play start.
 
-PHASE 6: Windows exe and README   [status: doing]
+PHASE 6: Windows exe and README   [status: done]
   Objective: one-folder Windows build with no prerequisites, plus docs.
   Context: smv.spec, scripts/build_exe.ps1, README.md, pyproject.toml,
            src/smv/audio.py, src/smv/encode.py, src/smv/cli.py,
@@ -180,7 +180,8 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: Phase 6, task 6: add imageio-ffmpeg and bundled-ffmpeg lookup.
+NEXT ACTION: none; all 6 phases done. User tries the zip on their Windows 11
+  PC with real music, then pick items from LATER.
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
@@ -255,3 +256,13 @@ LOG
     tasks 6-7 (bundle ffmpeg via imageio-ffmpeg, fluidsynth release and a
     CC0 piano SF2) and a stricter smoke test. Env vars still override the
     bundle. Also pending: exe pauses when double-clicked (commit cf19dd3).
+  2026-12-17: Phase 6 done (re-plan). Bundled: ffmpeg from imageio-ffmpeg
+    0.8.2 (GPLv3+x264), FluidSynth v2.6.4 win10-x64 (LGPL-2.1), FreePats
+    Upright Piano KW SF2 (CC0); smv/bundle.py finds them under
+    _internal/tools (or repo vendor/ from source); env vars and --soundfont
+    override. THIRD_PARTY_LICENSES.txt + licenses/ ship next to the exe.
+    CI run 49971893090: 389 MB zip; with only System32 on PATH, --check shows
+    all three "bundled" and sample.png -> 1080p60 H.264 + AAC MP4 (310 s).
+    Fixes on the way: a test assumed no bundled fluidsynth; workflow now
+    also triggers on tests/**. Double-clicked exe now waits for Enter.
+    Note: PyMuPDF is AGPL-3.0; fine for personal use, matters if published.
