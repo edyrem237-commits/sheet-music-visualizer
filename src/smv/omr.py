@@ -1,0 +1,193 @@
+"""Optical music recognition: cleaned PNG -> MusicXML.
+
+Oemer runs in a subprocess (`python -m oemer.ete`) so a crash or a hang in
+the model cannot take the CLI down, and a timeout can be enforced.
+Audiveris is an optional fallback, used only if `audiveris` is on PATH.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+from pathlib import Path
+
+DEFAULT_TIMEOUT = 20 * 60  # seconds; Oemer takes a few minutes per page on CPU
+ENGINES = ("oemer", "audiveris")
+
+
+class OMRError(RuntimeError):
+    pass
+
+
+# ---------------------------------------------------------------- Oemer ----
+
+def oemer_available() -> bool:
+    return importlib.util.find_spec("oemer") is not None
+
+
+def _oemer_dir() -> Path:
+    spec = importlib.util.find_spec("oemer")
+    if spec is None or spec.origin is None:
+        raise OMRError(
+            "Oemer is not installed. Run: pip install --no-deps -r requirements-oemer.txt"
+        )
+    return Path(spec.origin).parent
+
+
+def oemer_checkpoints_missing() -> list[Path]:
+    """Model files Oemer needs that are not downloaded yet."""
+    ck = _oemer_dir() / "checkpoints"
+    want = [ck / d / "model.onnx" for d in ("unet_big", "seg_net")]
+    return [p for p in want if not p.exists()]
+
+
+def ensure_oemer_checkpoints() -> None:
+    """Download Oemer's models (~110 MB of ONNX) on first run."""
+    missing = oemer_checkpoints_missing()
+    if not missing:
+        return
+    from oemer.ete import CHECKPOINTS_URL, download_file
+
+    print("First run: downloading Oemer models (about 110 MB). This happens once.")
+    ck = _oemer_dir() / "checkpoints"
+    for title, url in CHECKPOINTS_URL.items():
+        if not title.endswith(".onnx"):
+            continue  # .h5 weights are only for the TensorFlow backend
+        sub = "unet_big" if title.startswith("1st") else "seg_net"
+        dest = ck / sub / "model.onnx"
+        if dest.exists():
+            continue
+        tmp = dest.with_suffix(".part")
+        try:
+            download_file(title, url, str(tmp))
+            tmp.replace(dest)
+        except Exception as e:  # network errors, disk full, ...
+            tmp.unlink(missing_ok=True)
+            raise OMRError(
+                f"Could not download Oemer model {title} from {url}: {e}\n"
+                f"Download it manually and save it as {dest}"
+            ) from e
+
+
+def check_onnxruntime() -> None:
+    """Oemer's models fail to load on onnxruntime >= 1.20 (negative pads)."""
+    try:
+        from importlib.metadata import version
+
+        v = version("onnxruntime")
+    except Exception:
+        raise OMRError("onnxruntime is not installed. Run: pip install -e .") from None
+    major, minor = (int(x) for x in v.split(".")[:2])
+    if (major, minor) >= (1, 20):
+        raise OMRError(
+            f"onnxruntime {v} cannot load Oemer's model. "
+            "Run: pip install onnxruntime==1.19.2"
+        )
+
+
+def run_oemer(png: Path, out_dir: Path, timeout: float = DEFAULT_TIMEOUT) -> Path:
+    check_onnxruntime()
+    ensure_oemer_checkpoints()
+    cmd = [sys.executable, "-m", "oemer.ete", str(png), "-o", str(out_dir)]
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, env=env,
+            encoding="utf-8", errors="replace",
+        )
+    except subprocess.TimeoutExpired as e:
+        raise OMRError(f"Oemer timed out after {timeout:.0f} s on {png.name}") from e
+    out = out_dir / f"{png.stem}.musicxml"
+    if proc.returncode != 0 or not out.exists():
+        tail = "\n".join((proc.stderr or proc.stdout or "").strip().splitlines()[-15:])
+        raise OMRError(f"Oemer failed on {png.name} (exit {proc.returncode}):\n{tail}")
+    # Oemer also writes a debug "teaser" image; keep it for review, it is small.
+    return out
+
+
+# ------------------------------------------------------------ Audiveris ----
+
+def audiveris_path() -> str | None:
+    return shutil.which("audiveris") or shutil.which("Audiveris")
+
+
+def run_audiveris(png: Path, out_dir: Path, timeout: float = DEFAULT_TIMEOUT) -> Path:
+    exe = audiveris_path()
+    if exe is None:
+        raise OMRError("Audiveris is not on PATH.")
+    cmd = [exe, "-batch", "-export", "-output", str(out_dir), "--", str(png)]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                              errors="replace")
+    except subprocess.TimeoutExpired as e:
+        raise OMRError(f"Audiveris timed out after {timeout:.0f} s") from e
+    # Audiveris writes <stem>.mxl (compressed MusicXML), sometimes in a subfolder.
+    found = sorted(out_dir.rglob(f"{png.stem}*.mxl")) + sorted(
+        out_dir.rglob(f"{png.stem}*.musicxml")
+    )
+    if proc.returncode != 0 or not found:
+        tail = "\n".join((proc.stderr or proc.stdout or "").strip().splitlines()[-15:])
+        raise OMRError(f"Audiveris failed (exit {proc.returncode}):\n{tail}")
+    src = found[0]
+    out = out_dir / f"{png.stem}.musicxml"
+    if src.suffix == ".mxl":
+        extract_mxl(src, out)
+    elif src != out:
+        shutil.copyfile(src, out)
+    return out
+
+
+def extract_mxl(mxl: Path, out: Path) -> Path:
+    """Unpack a compressed .mxl into a plain .musicxml file."""
+    with zipfile.ZipFile(mxl) as z:
+        names = [n for n in z.namelist() if not n.startswith("META-INF/")]
+        root = None
+        if "META-INF/container.xml" in z.namelist():
+            import xml.etree.ElementTree as ET
+
+            tree = ET.fromstring(z.read("META-INF/container.xml"))
+            el = tree.find(".//{*}rootfile")
+            if el is not None:
+                root = el.get("full-path")
+        root = root or next(n for n in names if n.endswith((".xml", ".musicxml")))
+        out.write_bytes(z.read(root))
+    return out
+
+
+# ------------------------------------------------------------------ API ----
+
+def run_omr(png: str | Path, engine: str = "oemer", out_dir: str | Path | None = None,
+            timeout: float = DEFAULT_TIMEOUT, fallback: bool = True) -> Path:
+    """Recognize one cleaned page. Returns the path of the .musicxml file.
+
+    With fallback=True, an Oemer failure retries with Audiveris if it is on
+    PATH (and vice versa, Audiveris -> Oemer if Oemer is installed).
+    """
+    png = Path(png)
+    if engine not in ENGINES:
+        raise ValueError(f"engine must be one of {ENGINES}, got {engine!r}")
+    if not png.exists():
+        raise OMRError(f"Image not found: {png}")
+    out_dir = Path(out_dir) if out_dir else png.parent
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    runners = {"oemer": run_oemer, "audiveris": run_audiveris}
+    order = [engine]
+    if fallback:
+        other = "audiveris" if engine == "oemer" else "oemer"
+        if (other == "audiveris" and audiveris_path()) or (other == "oemer" and oemer_available()):
+            order.append(other)
+
+    errors = []
+    for name in order:
+        try:
+            return runners[name](png, out_dir, timeout)
+        except OMRError as e:
+            errors.append(f"[{name}] {e}")
+            if name != order[-1]:
+                print(f"{name} failed, trying {order[order.index(name) + 1]}...")
+    raise OMRError("\n".join(errors))

@@ -1,0 +1,2 @@
+# Install with: pip install --no-deps -r requirements-oemer.txt
+oemer==0.1.8

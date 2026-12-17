@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sheet-music-visualizer"
+version = "0.1.0"
+description = "Sheet music image/PDF -> MusicXML -> MIDI -> falling-notes piano video"
+requires-python = ">=3.11,<3.12"
+# Oemer itself is installed separately with --no-deps (see README / Setup in
+# PLAN.txt): its metadata pulls the latest onnxruntime-gpu, whose newer
+# releases reject Oemer's model. Its real runtime deps are pinned here.
+dependencies = [
+    "onnxruntime==1.19.2",
+    "opencv-python-headless==4.10.0.84",  # OpenCV 5 breaks oemer.bbox.find_lines
+    "numpy>=1.26,<2",
+    "pillow",
+    "scipy",
+    "scikit-learn>=1.2",
+    "matplotlib",
+    "music21>=9.1",
+    "pymupdf>=1.24",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+smv = "smv.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: runs real OMR (minutes on CPU); deselect with -m 'not slow'"]
+addopts = "-m 'not slow'"

@@ -38,7 +38,7 @@ DATA SHAPES (shared across phases)
   render_frames(song, theme, fps, size) -> Iterator[np.ndarray]
 
 
-PHASE 1: Repo and OMR   [status: todo]
+PHASE 1: Repo and OMR   [status: done]
   Objective: image/PDF in, MusicXML out, from the CLI.
   Context: pyproject.toml, .gitignore, PLAN.txt, src/smv/cli.py,
            src/smv/preprocess.py, src/smv/omr.py, tests/, run.py
@@ -165,8 +165,17 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: Phase 1, task 1: create repo layout, pyproject.toml and run.py.
+NEXT ACTION: Phase 2, task 1: implement convert.py musicxml_to_midi() via music21.
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
   2026-12-17: Private repo created by user; PLAN.txt committed to main.
+  2026-12-17: Phase 1 done. Install: `pip install -e .[dev]` then
+    `pip install --no-deps -r requirements-oemer.txt` (oemer 0.1.8 pulls latest
+    onnxruntime-gpu; onnxruntime>=1.20 rejects its model, OpenCV 5 breaks its
+    line finder). Pinned onnxruntime==1.19.2, opencv-python-headless==4.10.0.84,
+    numpy<2. Oemer rescales input to ~3.5M px, so preprocess normalizes staff
+    spacing to 21 px and pads onto an A4 300 dpi canvas (cropped system: 15/37
+    notes -> 37/37). Outputs: out/<name>.musicxml, intermediates in out/work/.
+    Added --no-fallback, --timeout, --version. Sample score is original
+    (tests/data/sample.ly, LilyPond). Oemer: ~3.5 min/page on 4 CPU cores.

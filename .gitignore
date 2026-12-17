@@ -1,0 +1,29 @@
+# Secrets
+.env
+.env.*
+
+# Outputs
+out/
+*.sf2
+*.mid
+*.mp4
+*.wav
+
+# Python / envs
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Builds
+build/
+dist/
+
+# Oemer checkpoints and caches (downloaded on first run, ~220 MB)
+checkpoints/
+*.onnx
+*.h5
+*_teaser.png
+*.pkl
