@@ -104,7 +104,7 @@ PHASE 3: Falling-notes renderer   [status: done]
   Done when: tests pass; rendering 10 s of song takes < 30 s on CPU.
   Risk: per-frame pygame draw cost at 1080p60; measure before optimizing.
 
-PHASE 4: Audio and MP4   [status: todo]
+PHASE 4: Audio and MP4   [status: done]
   Objective: full MP4 at 1080p/60fps with synced piano audio.
   Context: src/smv/audio.py, src/smv/encode.py, src/smv/cli.py,
            tests/test_encode.py, src/smv/render.py (interface only)
@@ -165,7 +165,7 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: Phase 4, task 1: implement audio.py midi -> WAV via fluidsynth CLI.
+NEXT ACTION: Phase 5, task 1: refactor render.py into draw_frame(song, t, surface).
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
@@ -200,3 +200,12 @@ LOG
     FrameRenderer.draw. Speed: 10 s at 1080p60 in ~6.5 s on 1 CPU core.
     Colours: right hand green, left blue, unknown purple. --preview-png writes
     4 stills to out/<name>_preview_NN.png.
+  2026-12-17: Phase 4 done. audio.py: fluidsynth -ni -F wav (SMV_FLUIDSYNTH /
+    PATH; SoundFont from --soundfont or SMV_SOUNDFONT). encode.py: raw rgb24 to
+    ffmpeg stdin, libx264 crf 18 yuv420p, AAC 192k, audio shifted by
+    adelay=lead-in. Video timeline t = v - lead_in (render_frames start=-2);
+    video ends at max(song end + 1 s, WAV length). Tools checked before OMR.
+    New flags: --soundfont, --no-video, --fps, --lead-in, --preset.
+    Sync measured on isolated test notes: audio within +3..5 ms of key-lit
+    frame, no drift over 13 s (1 frame = 16.7 ms). Sample page: 24 s MP4 in
+    22 s total (preset medium). Work WAV kept in out/work/ for Phase 5.

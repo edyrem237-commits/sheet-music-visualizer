@@ -87,14 +87,14 @@ def test_hand_from_track_name():
 
 
 def test_cli_from_xml(tmp_path, capsys):
-    assert main(["--from-xml", str(FIXTURE), "--out", str(tmp_path)]) == 0
+    assert main(["--from-xml", str(FIXTURE), "--out", str(tmp_path), "--no-video"]) == 0
     assert (tmp_path / "two_hands.mid").exists()
     assert "10 notes (R 7, L 3)" in capsys.readouterr().out
 
 
 def test_cli_needs_exactly_one_source(tmp_path):
     with pytest.raises(SystemExit):
-        main(["--out", str(tmp_path)])
+        main(["--out", str(tmp_path), "--no-video"])
     with pytest.raises(SystemExit):
         main(["x.png", "--from-xml", str(FIXTURE)])
 
@@ -115,5 +115,5 @@ def test_suspicious_measures_without_time_signature():
 
 
 def test_cli_preview_png(tmp_path):
-    assert main(["--from-xml", str(FIXTURE), "--out", str(tmp_path), "--preview-png"]) == 0
+    assert main(["--from-xml", str(FIXTURE), "--out", str(tmp_path), "--preview-png", "--no-video"]) == 0
     assert len(list(tmp_path.glob("two_hands_preview_*.png"))) == 4

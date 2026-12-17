@@ -19,7 +19,7 @@ def test_review_pauses_then_converts(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli, "_run_omr_stage", _fake_omr(tmp_path))
     monkeypatch.setattr(cli, "find_musescore", lambda explicit=None: None)
     calls = []
-    rc = cli.main(["page.png", "--out", str(tmp_path)], input_fn=lambda msg: calls.append(msg))
+    rc = cli.main(["page.png", "--out", str(tmp_path), "--no-video"], input_fn=lambda msg: calls.append(msg))
     assert rc == 0 and len(calls) == 1
     out = capsys.readouterr().out
     assert "Export > MusicXML" in out
@@ -29,7 +29,7 @@ def test_review_pauses_then_converts(tmp_path, monkeypatch, capsys):
 def test_no_review_skips_pause(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_run_omr_stage", _fake_omr(tmp_path))
     calls = []
-    rc = cli.main(["page.png", "--out", str(tmp_path), "--no-review"],
+    rc = cli.main(["page.png", "--out", str(tmp_path), "--no-review", "--no-video"],
                   input_fn=lambda msg: calls.append(msg))
     assert rc == 0 and calls == []
 

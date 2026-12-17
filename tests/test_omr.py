@@ -40,7 +40,7 @@ def test_oemer_sample_end_to_end(tmp_path):
     music21 = pytest.importorskip("music21")
     if not omr.oemer_available():
         pytest.skip("oemer not installed")
-    assert main([str(SAMPLE), "--out", str(tmp_path), "--no-fallback"]) == 0
+    assert main([str(SAMPLE), "--out", str(tmp_path), "--no-fallback", "--no-video"]) == 0
     xml = tmp_path / "sample.musicxml"
     score = music21.converter.parse(xml)
     notes = list(score.recurse().notes)

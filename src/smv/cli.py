@@ -15,9 +15,11 @@ import time
 from pathlib import Path
 
 from . import __version__
+from .audio import AudioError, check_audio_tools, midi_to_wav, wav_duration
 from .convert import ConvertError, load_song, musicxml_to_midi
 from .omr import DEFAULT_TIMEOUT, ENGINES, OMRError, run_omr
 from .preprocess import PreprocessError, preprocess
+from .encode import EncodeError, check_ffmpeg, encode_video
 
 SUPPORTED = {".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 XML_SUFFIXES = {".musicxml", ".xml", ".mxl"}
@@ -26,7 +28,7 @@ XML_SUFFIXES = {".musicxml", ".xml", ".mxl"}
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="run.py",
-        description="Sheet music (PDF or image, one page) -> MusicXML -> MIDI -> falling notes.",
+        description="Sheet music (PDF or image, one page) -> MusicXML -> MIDI -> falling-notes MP4.",
     )
     p.add_argument("input", type=Path, nargs="?", help="PDF, PNG or JPG of printed sheet music")
     p.add_argument("--from-xml", type=Path, metavar="FILE",
@@ -42,6 +44,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--musescore", type=Path, metavar="PATH",
                    help="MuseScore executable to open the MusicXML for review "
                         "(default: auto-detect)")
+    p.add_argument("--soundfont", type=Path, metavar="SF2",
+                   help="General MIDI SoundFont for the piano audio (or set SMV_SOUNDFONT)")
+    p.add_argument("--no-video", action="store_true", help="stop after writing the MIDI file")
+    p.add_argument("--fps", type=int, default=60, help="video frame rate (default: 60)")
+    p.add_argument("--lead-in", type=float, default=2.0, metavar="SEC",
+                   help="seconds of falling notes before the first note sounds (default: 2)")
+    p.add_argument("--preset", default="medium",
+                   help="x264 preset, e.g. veryfast for quicker encodes (default: medium)")
     p.add_argument("--preview-png", action="store_true",
                    help="also write a few still frames of the falling-notes video")
     p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -105,6 +115,30 @@ def _run_omr_stage(args, out_dir: Path) -> Path:
     return final
 
 
+VIDEO_SIZE = (1920, 1080)
+
+
+def _check_video_tools(args) -> None:
+    if not args.no_video:
+        check_ffmpeg()
+        check_audio_tools(args.soundfont)
+
+
+def _video_stage(args, song, mid: Path, out_dir: Path) -> Path:
+    from .render import TAIL, frame_count, render_frames  # imports pygame
+
+    wav = midi_to_wav(mid, out_dir / "work" / f"{mid.stem}.wav", args.soundfont)
+    lead = max(0.0, args.lead_in)
+    # Video covers the song plus the sound's release tail, whichever is longer.
+    end = max(song.duration + TAIL, wav_duration(wav))
+    total = frame_count(song, args.fps, -lead, end)
+    frames = render_frames(song, fps=args.fps, size=VIDEO_SIZE, start=-lead, end=end)
+    mp4 = out_dir / f"{mid.stem}.mp4"
+    print(f"Rendering {total / args.fps:.0f} s of video at {args.fps} fps ...")
+    return encode_video(frames, mp4, VIDEO_SIZE, args.fps, wav=wav, audio_delay=lead,
+                        preset=args.preset, total_frames=total)
+
+
 def main(argv: list[str] | None = None, input_fn=input) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -124,11 +158,13 @@ def main(argv: list[str] | None = None, input_fn=input) -> int:
             if not xml.exists():
                 print(f"Error: not found: {xml}", file=sys.stderr)
                 return 2
+            _check_video_tools(args)
         else:
             if args.input.suffix.lower() not in SUPPORTED:
                 print(f"Error: unsupported file type {args.input.suffix!r}. Use PDF, PNG or JPG.",
                       file=sys.stderr)
                 return 2
+            _check_video_tools(args)  # fail now, not after minutes of OMR
             xml = _run_omr_stage(args, out_dir)
             print(f"Wrote {xml}  ({time.perf_counter() - t0:.0f} s)")
             if not args.no_review:
@@ -136,7 +172,7 @@ def main(argv: list[str] | None = None, input_fn=input) -> int:
 
         mid = musicxml_to_midi(xml, out_dir / f"{xml.stem}.mid")
         song = load_song(mid)
-    except (PreprocessError, OMRError, ConvertError) as e:
+    except (PreprocessError, OMRError, ConvertError, AudioError, EncodeError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     hands = {h: sum(n.hand == h for n in song.notes) for h in ("R", "L", "?")}
@@ -148,6 +184,13 @@ def main(argv: list[str] | None = None, input_fn=input) -> int:
 
         for p in save_preview_pngs(song, out_dir, mid.stem):
             print(f"Wrote {p}")
+    if not args.no_video:
+        try:
+            mp4 = _video_stage(args, song, mid, out_dir)
+        except (AudioError, EncodeError) as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
+        print(f"Wrote {mp4}  (total {time.perf_counter() - t0:.0f} s)")
     return 0
 
 
