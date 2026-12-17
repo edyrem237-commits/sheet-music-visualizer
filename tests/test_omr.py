@@ -47,3 +47,16 @@ def test_oemer_sample_end_to_end(tmp_path):
     assert len(notes) > 0
     # The sample (tests/data/sample.ly) has 37 notes; allow some OMR misses.
     assert len(notes) >= 30
+
+
+def test_frozen_bare_run_shows_help_and_waits(monkeypatch, capsys):
+    import sys
+
+    from smv import cli
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True, raising=False)
+    waited = []
+    assert cli.main([], input_fn=lambda msg: waited.append(msg)) == 0
+    out = capsys.readouterr().out
+    assert "command-line tool" in out and "usage:" in out and waited

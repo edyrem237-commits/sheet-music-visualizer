@@ -198,6 +198,13 @@ def main(argv: list[str] | None = None, input_fn=input) -> int:
         check_report()
         print()
         build_parser().print_help()
+        print("\nThis is a command-line tool: open a terminal (PowerShell) in this folder and")
+        print("run it with a file, e.g.  .\\sheet-music-visualizer.exe mysong.pdf")
+        if sys.stdin and sys.stdin.isatty():  # double-clicked: keep the window open
+            try:
+                input_fn("\nPress Enter to close... ")
+            except EOFError:
+                pass
         return 0
     parser = build_parser()
     args = parser.parse_args(raw)
