@@ -143,30 +143,44 @@ PHASE 5: Live playback   [status: done]
   Risk: mixer position accuracy on Windows; fall back to perf_counter
         anchored at play start.
 
-PHASE 6: Windows exe and README   [status: done]
-  Objective: one-folder Windows build plus setup docs.
-  Context: smv.spec, scripts/build_exe.ps1, README.md, pyproject.toml
+PHASE 6: Windows exe and README   [status: doing]
+  Objective: one-folder Windows build with no prerequisites, plus docs.
+  Context: smv.spec, scripts/build_exe.ps1, README.md, pyproject.toml,
+           src/smv/audio.py, src/smv/encode.py, src/smv/cli.py,
+           .github/workflows/windows-exe.yml, THIRD_PARTY_LICENSES.txt
   Tasks:
     1. [L] Write PyInstaller spec (one-folder): collect oemer models,
-           onnxruntime DLLs, music21 corpus excluded, pygame SDL DLLs.
+           onnxruntime DLLs, music21 corpus excluded, pygame SDL DLLs.  DONE
     2. [M] Write scripts/build_exe.ps1: venv, install, pre-download Oemer
-           checkpoints, run PyInstaller, zip dist.
-    3. [M] Write README: install, ffmpeg/fluidsynth/soundfont setup,
-           MuseScore review step, CLI flags, input tips (300 dpi, 1 page).
-    4. [S] Add `--version` and a startup dependency check in the exe.
-    5. [S] Smoke-test exe on a clean folder: sample.png -> MP4.
-  Deliverable: dist/sheet-music-visualizer/ zip + README.
-  Done when: exe runs on Windows 11 without Python installed and produces
-             the sample MP4.
-  Risk: exe size (likely 500 MB-1 GB with Oemer models + onnxruntime);
-        one-folder build to keep startup fast. Antivirus false positives.
+           checkpoints, run PyInstaller, zip dist.  DONE
+    3. [M] Write README: install, MuseScore review step, CLI flags, input
+           tips (300 dpi, 1 page).  DONE; rewrite setup for task 6-7.
+    4. [S] Add `--version` and a startup dependency check in the exe.  DONE
+    5. [S] Smoke-test exe on a clean Windows folder with nothing on PATH
+           but System32 (no Python, ffmpeg, fluidsynth or SF2):
+           sample.png -> MP4, via windows-exe.yml.
+    6. [M] Bundle ffmpeg: add imageio-ffmpeg (GPLv3 build with libx264);
+           encode.find_ffmpeg() order: PATH override env SMV_FFMPEG, then
+           bundled binary, then PATH. Spec collects the binary.
+    7. [M] Bundle fluidsynth (official win10-x64 release bin/, LGPL-2.1)
+           and Upright Piano KW SF2 (FreePats, CC0) under tools/ in the
+           app; build_exe.ps1 downloads both; audio.find_fluidsynth() /
+           find_soundfont() fall back to the bundle; THIRD_PARTY_LICENSES.txt
+           with licences and source links shipped in the zip.
+  Deliverable: dist/sheet-music-visualizer/ zip + README; unzip and run.
+  Done when: exe runs on Windows without Python, ffmpeg, fluidsynth or a
+             SoundFont installed and produces the sample MP4 with audio;
+             --check shows all three as "bundled".
+  Risk: zip grows from 303 MB to ~390 MB (ffmpeg ~40 MB, fluidsynth ~10 MB,
+        SF2 ~30-45 MB compressed). GPL ffmpeg: ship its licence and source
+        link; it runs as a separate program, so our code is unaffected.
+        Antivirus false positives.
 
 LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: none; all 6 phases done. Next: user tries the exe on their
-  Windows 11 PC with real music, then pick items from LATER.
+NEXT ACTION: Phase 6, task 6: add imageio-ffmpeg and bundled-ffmpeg lookup.
 
 LOG
   2026-12-17: Plan written. Phases and sizing approved by user.
@@ -237,3 +251,7 @@ LOG
     turned sample.png into a 1920x1080 60 fps MP4 with audio (37 notes;
     OMR 609 s on the 2-core runner). Zip kept as a CI artifact for 14 days.
     Verified on Windows Server runner, not yet on the user's Windows 11 PC.
+  2026-12-17: Requirement change: no prerequisites. Phase 6 reopened with
+    tasks 6-7 (bundle ffmpeg via imageio-ffmpeg, fluidsynth release and a
+    CC0 piano SF2) and a stricter smoke test. Env vars still override the
+    bundle. Also pending: exe pauses when double-clicked (commit cf19dd3).
