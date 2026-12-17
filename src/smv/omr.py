@@ -108,6 +108,37 @@ def oemer_entry(argv: list[str]) -> int:
     return 0
 
 
+TIPS = (
+    "Things to try:\n"
+    "  - Use a larger, sharper image: zoom in on the score before taking the screenshot\n"
+    "    (staff lines at least ~10 px apart), or export the page as a PDF.\n"
+    "  - Crop to the music only (no window borders, toolbars or dark UI around it).\n"
+    "  - Use one system (one line of music) per image if a full page fails."
+)
+
+# (marker in Oemer's traceback, plain-language reason)
+KNOWN_OEMER_FAILURES = (
+    (("staffline_extraction", "align_staffs", "max() arg is an empty sequence"),
+     "Oemer could not find the staff lines (the 5-line staves) in the image."),
+    (("MemoryError", "Unable to allocate"), "Oemer ran out of memory."),
+)
+
+
+def explain_oemer_failure(png: Path, code: int, output: str, log: Path | None) -> str:
+    """Short, readable reason for an Oemer crash instead of a raw traceback."""
+    lines = output.strip().splitlines()
+    reason = next((why for markers, why in KNOWN_OEMER_FAILURES
+                   if any(m in output for m in markers)), None)
+    if reason is None:
+        last = next((ln.strip() for ln in reversed(lines) if ln.strip()
+                     and not ln.startswith("[PYI-")), "no output")
+        reason = f"Oemer stopped with: {last}"
+    msg = f"Oemer failed on {png.name} (exit {code}). {reason}\n{TIPS}"
+    if log is not None:
+        msg += f"\nFull Oemer output: {log}"
+    return msg
+
+
 def run_oemer(png: Path, out_dir: Path, timeout: float = DEFAULT_TIMEOUT) -> Path:
     check_onnxruntime()
     ensure_oemer_checkpoints()
@@ -122,8 +153,11 @@ def run_oemer(png: Path, out_dir: Path, timeout: float = DEFAULT_TIMEOUT) -> Pat
         raise OMRError(f"Oemer timed out after {timeout:.0f} s on {png.name}") from e
     out = out_dir / f"{png.stem}.musicxml"
     if proc.returncode != 0 or not out.exists():
-        tail = "\n".join((proc.stderr or proc.stdout or "").strip().splitlines()[-15:])
-        raise OMRError(f"Oemer failed on {png.name} (exit {proc.returncode}):\n{tail}")
+        log = out_dir / f"{png.stem}_oemer.log"
+        log.write_text(f"$ {' '.join(cmd)}\nexit {proc.returncode}\n\n--- stdout ---\n"
+                       f"{proc.stdout}\n--- stderr ---\n{proc.stderr}", encoding="utf-8")
+        raise OMRError(explain_oemer_failure(png, proc.returncode, proc.stderr or proc.stdout or "",
+                                             log))
     # Oemer also writes a debug "teaser" image; keep it for review, it is small.
     return out
 

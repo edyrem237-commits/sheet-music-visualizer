@@ -87,3 +87,69 @@ def test_errors(tmp_path):
     cv2.imwrite(str(blank), np.full((200, 200), 255, np.uint8))
     with pytest.raises(pp.PreprocessError):
         pp.preprocess(blank, tmp_path)
+
+
+def _fake_screenshot(bg: int = 225, ink: int = 0, space: float = 8.7) -> np.ndarray:
+    """A small, wide screenshot of a grand staff like a notation app's export.
+
+    Staff lines are about half a pixel thick at fractional y positions, so
+    anti-aliasing spreads each over one or two rows of partial grey, as in
+    a real screenshot. Two staves, a bar line and a few filled noteheads.
+    """
+    h, w = 213, 1093
+    cov = np.zeros((h, w), np.float32)
+
+    def hline(y: float, x0: int, x1: int, thick: float = 0.5) -> None:
+        top, bot = y - thick / 2, y + thick / 2
+        for row in range(int(np.floor(top)), int(np.ceil(bot))):
+            c = max(0.0, min(bot, row + 1) - max(top, row))
+            cov[row, x0:x1] = np.maximum(cov[row, x0:x1], c)
+
+    for top in (55.3, 146.6):
+        for i in range(5):
+            hline(top + i * space, 40, 1080)
+        for k, x in enumerate(range(120, 1000, 70)):  # noteheads on lines/spaces
+            y = int(top + (k % 9) * space / 2)
+            cv2.ellipse(cov, (x, y), (5, 4), -20, 0, 360, 1.0, -1, cv2.LINE_AA)
+    cov[55:184, 40] = 1.0  # system bar line
+    cov[55:184, 560] = 0.45  # thin bar line, split over two columns
+    cov[55:184, 561] = 0.45
+    return np.round(bg + (ink - bg) * cov).astype(np.uint8)
+
+
+@pytest.mark.parametrize("theme", ["grey", "dark"])
+def test_thin_lines_in_small_screenshot_survive(tmp_path, theme):
+    gray = _fake_screenshot() if theme == "grey" else _fake_screenshot(bg=30, ink=235)
+    shot = tmp_path / "shot.png"
+    cv2.imwrite(str(shot), cv2.cvtColor(gray, cv2.COLOR_GRAY2BGRA))
+    assert pp.measure_staff_space(pp.ink_coverage(gray)) == pytest.approx(8.7, abs=0.3)
+    (out,) = pp.preprocess(shot, tmp_path)
+    img = _read(out)
+    staves = pp.find_staves(img)
+    assert len(staves) == 2  # all 10 lines kept
+    spaces = [(s[-1] - s[0]) / 4 for s in staves]
+    assert spaces == pytest.approx([pp.TARGET_STAFF_SPACE] * 2, abs=1)
+    assert img[0, 0] == 255  # white paper whatever the theme
+
+
+def test_plain_threshold_would_lose_lines():
+    """Guards the reason for merge_split_lines: without it lines vanish."""
+    gray = _fake_screenshot()
+    cov = pp.ink_coverage(gray)
+    up = cv2.resize(cov, None, fx=2.4, fy=2.4, interpolation=cv2.INTER_LINEAR)
+    plain = np.where(up > pp.UPSCALE_COVERAGE_THRESHOLD, 0, 255).astype(np.uint8)
+    assert len(pp.find_staves(plain)) < 2
+
+
+def test_find_staves_on_sample():
+    img = pp.normalize(pp.load_image(SAMPLE))
+    assert len(pp.find_staves(img)) == 2
+
+
+def test_warns_when_no_staff(tmp_path, capsys):
+    p = tmp_path / "text.png"
+    img = np.full((200, 600), 255, np.uint8)
+    cv2.putText(img, "no music here", (20, 100), cv2.FONT_HERSHEY_SIMPLEX, 1.5, 0, 3)
+    cv2.imwrite(str(p), img)
+    pp.preprocess(p, tmp_path)
+    assert "no complete 5-line staff" in capsys.readouterr().out

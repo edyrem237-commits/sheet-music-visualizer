@@ -180,7 +180,7 @@ LATER (not in this plan)
   - Multi-page PDFs, GUI, handwritten input, per-hand color by voice,
     MIDI input from a keyboard, YouTube-ready intro/outro.
 
-NEXT ACTION: none; all 6 phases done. User tries the zip on their Windows 11
+NEXT ACTION: rebuild the exe (CI) with the screenshot fix; user retries test.png on their Windows 11
   PC with real music, then pick items from LATER.
 
 LOG
@@ -266,3 +266,14 @@ LOG
     Fixes on the way: a test assumed no bundled fluidsynth; workflow now
     also triggers on tests/**. Double-clicked exe now waits for Enter.
     Note: PyMuPDF is AGPL-3.0; fine for personal use, matters if published.
+  2026-12-17: Fix after user test (post-Phase 6, no re-plan needed). User's
+    screenshot (1093x213, grey bg 225, staff space 8.7 px) crashed Oemer in
+    align_staffs: staff lines are ~0.5 px, anti-aliased over 2 rows, and
+    cubic upscale + Otsu kept only 3 of 5 lines per staff. preprocess now
+    maps to ink coverage (bg = most common grey; dark bg inverted), merges
+    lines split over 2 pixels into the darker one, upscales coverage
+    (linear) and thresholds at 0.33; staff space measured sub-pixel from
+    found staves; warns if no 5-line staff survives. Oemer then read the
+    screenshot (251 s, 53 notes, bars 2-3 flagged; tempo 182 not read).
+    OMR failures now print a plain reason + tips, full log in
+    out/work/<name>_oemer.log. Tests: synthetic grey and dark screenshots.

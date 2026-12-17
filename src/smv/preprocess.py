@@ -8,8 +8,17 @@ To fix that we:
   2. measure the staff-line spacing and rescale so it matches a printed
      page at 300 dpi (TARGET_STAFF_SPACE px); if no staff is found, upscale
      narrow images to MIN_WIDTH,
-  3. grayscale, binarize (Otsu) and deskew,
+  3. grayscale, binarize and deskew,
   4. paste the result onto a white A4 canvas at 300 dpi.
+
+Screenshots need extra care: the background is often grey (or dark, with a
+dark theme), and staff lines are thinner than a pixel, so anti-aliasing
+smears each line over two rows at a fraction of full darkness. A plain
+threshold after upscaling drops some of those lines, and with fewer than
+five lines per staff Oemer finds no staff at all and crashes. So we
+normalize the image to "ink coverage" (0 = background, 1 = ink), merge a
+line split over two pixels into one, and threshold coverage at about a
+third when upscaling.
 """
 
 from __future__ import annotations
@@ -25,6 +34,7 @@ TARGET_STAFF_SPACE = 21.0  # px between staff lines on a 300 dpi page
 A4_W, A4_H = 2480, 3508  # A4 at 300 dpi
 MARGIN = 150
 MAX_DESKEW_DEG = 5.0
+UPSCALE_COVERAGE_THRESHOLD = 0.33  # ink coverage that counts as black when upscaling
 
 
 class PreprocessError(RuntimeError):
@@ -59,6 +69,75 @@ def load_image(path: Path) -> np.ndarray:
     return cv2.cvtColor(img[:, :, :3], cv2.COLOR_BGR2GRAY)
 
 
+def ink_coverage(gray: np.ndarray) -> np.ndarray:
+    """Float32 map of ink coverage: 0 on the background, 1 on full ink.
+
+    The background level is the most common grey (so a light-grey
+    screenshot background counts as paper); a dark background (dark theme)
+    is inverted first.
+    """
+    hist = np.bincount(gray.ravel(), minlength=256)
+    bg = int(np.argmax(hist))
+    g = gray.astype(np.float32)
+    if bg < 128:  # light ink on a dark background
+        g = 255.0 - g
+        bg = 255 - bg
+    ink = float(np.percentile(g, 0.5))
+    if bg - ink < 32:  # nothing that looks like ink
+        return np.zeros(gray.shape, np.float32)
+    return np.clip((bg - g) / (bg - ink), 0.0, 1.0)
+
+
+def coverage_to_gray(cov: np.ndarray) -> np.ndarray:
+    return np.round(255.0 * (1.0 - cov)).astype(np.uint8)
+
+
+def merge_split_lines(cov: np.ndarray) -> np.ndarray:
+    """Give each pair of neighbouring pixels' coverage to the darker one.
+
+    A thin line drawn between two pixel rows shows up as two half-grey rows
+    that each fall below a threshold; summed into one row it survives. Done
+    vertically (staff lines, beams) and horizontally (stems, bar lines).
+    Pixels never get lighter, and solid strokes do not grow.
+    """
+    out = cov.copy()
+    for axis in (0, 1):
+        a = np.moveaxis(cov, axis, 0)
+        o = np.moveaxis(out, axis, 0)
+        pair = a[:-1] + a[1:]
+        first = a[:-1] >= a[1:]
+        np.maximum(o[:-1], np.where(first, pair, 0), out=o[:-1])
+        np.maximum(o[1:], np.where(first, 0, pair), out=o[1:])
+    return np.clip(out, 0.0, 1.0)
+
+
+def find_staves(binary: np.ndarray) -> list[list[float]]:
+    """Rows of the staff lines of each 5-line staff found in a binary image.
+
+    A staff line is a long horizontal black run; five of them, evenly
+    spaced, make a staff. Used to check the cleaned page before OMR.
+    """
+    ink = (binary < 128).astype(np.uint8)
+    h, w = ink.shape
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (max(30, w // 8), 1))
+    rows = np.where(cv2.morphologyEx(ink, cv2.MORPH_OPEN, kernel).any(axis=1))[0]
+    if len(rows) == 0:
+        return []
+    groups = np.split(rows, np.where(np.diff(rows) > 1)[0] + 1)
+    lines = [float(g.mean()) for g in groups]
+    staves: list[list[float]] = []
+    i = 0
+    while i + 5 <= len(lines):
+        five = lines[i : i + 5]
+        gaps = np.diff(five)
+        if gaps.min() > 2 and gaps.max() <= 1.3 * gaps.min() + 1:
+            staves.append(five)
+            i += 5
+        else:
+            i += 1
+    return staves
+
+
 def estimate_staff_space(gray: np.ndarray) -> float | None:
     """Distance between staff lines in px (line thickness + gap), or None.
 
@@ -90,6 +169,19 @@ def estimate_staff_space(gray: np.ndarray) -> float | None:
     if gap < 3 or thick > gap:
         return None
     return float(thick + gap)
+
+
+def measure_staff_space(cov: np.ndarray) -> float | None:
+    """Staff space from the found staves (sub-pixel), else the run-length estimate.
+
+    On a small screenshot the space is only 8-10 px, so the whole-pixel
+    run-length estimate can be 10% off; averaging line positions is not.
+    """
+    merged = np.where(merge_split_lines(cov) > UPSCALE_COVERAGE_THRESHOLD, 0, 255)
+    staves = find_staves(merged.astype(np.uint8))
+    if staves:
+        return float(np.mean([(s[-1] - s[0]) / 4 for s in staves]))
+    return estimate_staff_space(coverage_to_gray(cov))
 
 
 def binarize(gray: np.ndarray) -> np.ndarray:
@@ -143,18 +235,26 @@ def place_on_page(content: np.ndarray) -> np.ndarray:
 
 def normalize(gray: np.ndarray) -> np.ndarray:
     """Scale, binarize, deskew and place on a page. Returns uint8 grayscale."""
-    space = estimate_staff_space(gray)
+    cov = ink_coverage(gray)
+    gray = coverage_to_gray(cov)  # white paper, black ink, whatever the theme
+    space = measure_staff_space(cov)
     if space is not None:
         scale = TARGET_STAFF_SPACE / space
     elif gray.shape[1] < MIN_WIDTH:
         scale = MIN_WIDTH / gray.shape[1]
     else:
         scale = 1.0
-    if abs(scale - 1.0) > 0.03:
-        interp = cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA
-        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=interp)
-    binary = deskew(binarize(gray))
-    return place_on_page(crop_to_content(binary))
+    if scale > 1.2:
+        # Low-res input: keep sub-pixel lines (see module docstring).
+        cov = cv2.resize(merge_split_lines(cov), None, fx=scale, fy=scale,
+                         interpolation=cv2.INTER_LINEAR)
+        binary = np.where(cov > UPSCALE_COVERAGE_THRESHOLD, 0, 255).astype(np.uint8)
+    else:
+        if abs(scale - 1.0) > 0.03:
+            interp = cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA
+            gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=interp)
+        binary = binarize(gray)
+    return place_on_page(crop_to_content(deskew(binary)))
 
 
 def preprocess(path: str | Path, out_dir: str | Path | None = None) -> list[Path]:
@@ -171,6 +271,10 @@ def preprocess(path: str | Path, out_dir: str | Path | None = None) -> list[Path
         gray = load_image(path)
 
     page = normalize(gray)
+    if not find_staves(page):
+        print("Warning: no complete 5-line staff found after cleaning; OMR will probably "
+              "fail. Try a sharper or larger image of one system (zoom in before taking "
+              "the screenshot, or export a PDF).")
     out = out_dir / f"{path.stem}_clean.png"
     ok, buf = cv2.imencode(".png", page)
     if not ok:

@@ -60,3 +60,49 @@ def test_frozen_bare_run_shows_help_and_waits(monkeypatch, capsys):
     assert cli.main([], input_fn=lambda msg: waited.append(msg)) == 0
     out = capsys.readouterr().out
     assert "command-line tool" in out and "usage:" in out and waited
+
+
+USER_TRACEBACK = """\
+Extracting stafflines
+numpy\\core\\fromnumeric.py:3504: RuntimeWarning: Mean of empty slice.
+Traceback (most recent call last):
+  File "oemer\\staffline_extraction.py", line 520, in align_staffs
+ValueError: max() arg is an empty sequence
+[PYI-8288:ERROR] Failed to execute script 'run' due to unhandled exception!
+"""
+
+
+def test_explain_staffline_failure(tmp_path):
+    msg = omr.explain_oemer_failure(tmp_path / "a.png", 1, USER_TRACEBACK, tmp_path / "a.log")
+    assert "could not find the staff lines" in msg
+    assert "Traceback" not in msg and "zoom in" in msg and "a.log" in msg
+
+
+def test_explain_unknown_failure_shows_last_line(tmp_path):
+    msg = omr.explain_oemer_failure(tmp_path / "a.png", 1, "boom\nKeyError: 'x'\n", None)
+    assert "KeyError: 'x'" in msg and "Traceback" not in msg
+
+
+def test_oemer_crash_gives_clear_error_and_log(tmp_path, monkeypatch, capsys):
+    import sys
+
+    from conftest import SAMPLE as png
+
+    fake = tmp_path / "fake_oemer.py"
+    fake.write_text(f"import sys\nsys.stderr.write({USER_TRACEBACK!r})\nsys.exit(1)\n")
+    monkeypatch.setattr(omr, "check_onnxruntime", lambda: None)
+    monkeypatch.setattr(omr, "ensure_oemer_checkpoints", lambda: None)
+    monkeypatch.setattr(omr, "oemer_command", lambda: [sys.executable, str(fake)])
+    monkeypatch.setattr(omr, "audiveris_path", lambda: None)
+    with pytest.raises(omr.OMRError) as e:
+        omr.run_omr(png, out_dir=tmp_path)
+    assert "could not find the staff lines" in str(e.value)
+    log = tmp_path / "sample_oemer.log"
+    assert "align_staffs" in log.read_text(encoding="utf-8")
+
+    from smv import cli
+
+    monkeypatch.setattr(cli, "_check_video_tools", lambda args: None)
+    assert cli.main([str(png), "--out", str(tmp_path / "o"), "--no-video"]) == 1
+    err = capsys.readouterr().err
+    assert "could not find the staff lines" in err and "Traceback" not in err
