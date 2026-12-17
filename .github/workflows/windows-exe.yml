@@ -10,7 +10,15 @@ on:
 jobs:
   build-and-smoke-test:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        # gpu = onnxruntime-gpu (CUDA 12 + cuDNN 9 from the user's PC). The
+        # runners have no NVIDIA GPU, so CI only proves its CPU fallback.
+        edition: [cpu, gpu]
+    env:
+      ZIP: ${{ matrix.edition == 'gpu' && 'sheet-music-visualizer-gpu-win64' || 'sheet-music-visualizer-win64' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -20,7 +28,7 @@ jobs:
 
       - name: Build exe
         shell: pwsh
-        run: ./scripts/build_exe.ps1
+        run: ./scripts/build_exe.ps1 -Edition ${{ matrix.edition }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
@@ -38,7 +46,7 @@ jobs:
         run: |
           $clean = "$env:RUNNER_TEMP\clean"
           New-Item -ItemType Directory $clean | Out-Null
-          Expand-Archive dist\sheet-music-visualizer-win64.zip $clean
+          Expand-Archive "dist\$env:ZIP.zip" $clean
           Copy-Item tests\data\sample.png $clean
           # Only Windows itself on PATH: no Python, ffmpeg, fluidsynth or SoundFont.
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -55,8 +63,24 @@ jobs:
             if ($check -notmatch "\[ok\] $t\s+bundled") { throw "$t is not bundled" }
           }
           if ($check -notmatch "\[ok\] Window") { throw "tkinter (the window) is not bundled" }
-          & $app sample.png --no-review --preset veryfast
+          $cuda = Test-Path sheet-music-visualizer\_internal\onnxruntime\capi\onnxruntime_providers_cuda.dll
+          if ("${{ matrix.edition }}" -eq "gpu") {
+            if (-not $cuda) { throw "GPU edition has no onnxruntime_providers_cuda.dll" }
+            # No NVIDIA GPU/CUDA here: it must say why and fall back to the CPU.
+            if ($check -notmatch "\[--\] GPU\s+\S.*using CPU") { throw "GPU line does not report the CPU fallback" }
+          } else {
+            if ($cuda) { throw "CPU edition contains the CUDA provider" }
+            if ($check -notmatch "\[--\] GPU\s+CPU edition") { throw "GPU line missing in the CPU edition" }
+          }
+          $log = & $app sample.png --no-review --preset veryfast | Out-String
+          Write-Host $log
           if ($LASTEXITCODE -ne 0) { throw "exe failed" }
+          if ($log -notmatch "Oemer read the notes in \d+ s on CPU") { throw "OMR device line missing" }
+          if ("${{ matrix.edition }}" -eq "gpu") {
+            & $app sample.png --no-review --no-video --device gpu --out out-gpu
+            if ($LASTEXITCODE -eq 0) { throw "--device gpu should fail without a GPU" }
+            $global:LASTEXITCODE = 0
+          }
           if (-not (Test-Path out\sample.mp4)) { throw "no MP4" }
           $ff = (Get-ChildItem sheet-music-visualizer\_internal\imageio_ffmpeg\binaries\ffmpeg-*.exe).FullName
           $info = & $ff -hide_banner -i out\sample.mp4 2>&1 | Out-String
@@ -67,6 +91,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sheet-music-visualizer-win64
-          path: dist/sheet-music-visualizer-win64.zip
+          name: ${{ env.ZIP }}
+          path: dist/${{ env.ZIP }}.zip
           retention-days: 14

@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -75,17 +76,17 @@ def ensure_oemer_checkpoints() -> None:
 
 def check_onnxruntime() -> None:
     """Oemer's models fail to load on onnxruntime >= 1.20 (negative pads)."""
-    try:
-        from importlib.metadata import version
+    from .gpu import ort_distribution
 
-        v = version("onnxruntime")
-    except Exception:
-        raise OMRError("onnxruntime is not installed. Run: pip install -e .") from None
+    dist = ort_distribution()
+    if dist is None:
+        raise OMRError("onnxruntime is not installed. Run: pip install -e .")
+    name, v = dist
     major, minor = (int(x) for x in v.split(".")[:2])
     if (major, minor) >= (1, 20):
         raise OMRError(
-            f"onnxruntime {v} cannot load Oemer's model. "
-            "Run: pip install onnxruntime==1.19.2"
+            f"{name} {v} cannot load Oemer's model. "
+            f"Run: pip install {name}==1.19.2"
         )
 
 
@@ -96,12 +97,22 @@ def oemer_command() -> list[str]:
     """How to start Oemer in a child process (python, or the frozen exe)."""
     if getattr(sys, "frozen", False):
         return [sys.executable, OEMER_FLAG]
-    return [sys.executable, "-m", "oemer.ete"]
+    # Not `-m oemer.ete`: oemer_entry first picks the GPU or CPU (gpu.py).
+    return [sys.executable, "-c",
+            "import sys; from smv.omr import oemer_entry; sys.exit(oemer_entry(sys.argv[1:]))"]
 
 
 def oemer_entry(argv: list[str]) -> int:
     """Run Oemer's own CLI in this process (child side of OEMER_FLAG)."""
     from oemer import ete
+
+    from .gpu import GpuUnavailable, setup_for_oemer
+
+    try:
+        setup_for_oemer()
+    except GpuUnavailable as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 3
 
     sys.argv = ["oemer", *argv]
     ete.main()
@@ -127,6 +138,9 @@ KNOWN_OEMER_FAILURES = (
 def explain_oemer_failure(png: Path, code: int, output: str, log: Path | None) -> str:
     """Short, readable reason for an Oemer crash instead of a raw traceback."""
     lines = output.strip().splitlines()
+    gpu_line = next((ln for ln in lines if "GPU was requested" in ln), None)
+    if gpu_line:  # not a problem with the image: no screenshot tips
+        return gpu_line.removeprefix("Error: ").strip()
     reason = next((why for markers, why in KNOWN_OEMER_FAILURES
                    if any(m in output for m in markers)), None)
     if reason is None:
@@ -139,25 +153,43 @@ def explain_oemer_failure(png: Path, code: int, output: str, log: Path | None) -
     return msg
 
 
-def run_oemer(png: Path, out_dir: Path, timeout: float = DEFAULT_TIMEOUT) -> Path:
-    check_onnxruntime()
-    ensure_oemer_checkpoints()
-    cmd = oemer_command() + [str(png), "-o", str(out_dir)]
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+def _oemer_once(cmd: list[str], env: dict, png: Path, timeout: float):
     try:
-        proc = subprocess.run(
+        return subprocess.run(
             cmd, capture_output=True, text=True, timeout=timeout, env=env,
             encoding="utf-8", errors="replace",
         )
     except subprocess.TimeoutExpired as e:
         raise OMRError(f"Oemer timed out after {timeout:.0f} s on {png.name}") from e
+
+
+def run_oemer(png: Path, out_dir: Path, timeout: float = DEFAULT_TIMEOUT) -> Path:
+    from . import gpu
+
+    check_onnxruntime()
+    ensure_oemer_checkpoints()
+    cmd = oemer_command() + [str(png), "-o", str(out_dir)]
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     out = out_dir / f"{png.stem}.musicxml"
+    t0 = time.perf_counter()
+    proc = _oemer_once(cmd, env, png, timeout)
+    device = gpu.parse_device_line(proc.stdout or "")
+    if (proc.returncode != 0 and device and device.startswith("GPU")
+            and gpu.requested_device(env) == "auto"
+            and gpu.looks_like_gpu_failure((proc.stderr or "") + (proc.stdout or ""))):
+        print("Oemer failed on the GPU; trying again on the CPU ...", flush=True)
+        env[gpu.DEVICE_ENV] = "cpu"
+        t0 = time.perf_counter()
+        proc = _oemer_once(cmd, env, png, timeout)
+        device = gpu.parse_device_line(proc.stdout or "")
     if proc.returncode != 0 or not out.exists():
         log = out_dir / f"{png.stem}_oemer.log"
         log.write_text(f"$ {' '.join(cmd)}\nexit {proc.returncode}\n\n--- stdout ---\n"
                        f"{proc.stdout}\n--- stderr ---\n{proc.stderr}", encoding="utf-8")
         raise OMRError(explain_oemer_failure(png, proc.returncode, proc.stderr or proc.stdout or "",
                                              log))
+    if device:
+        print(f"Oemer read the notes in {time.perf_counter() - t0:.0f} s on {device}")
     # Oemer also writes a debug "teaser" image; keep it for review, it is small.
     return out
 

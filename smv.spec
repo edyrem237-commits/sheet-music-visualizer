@@ -17,9 +17,20 @@ datas += collect_data_files("oemer", include_py_files=False,
                             excludes=["**/*.h5", "**/__pycache__/**"])
 hiddenimports += collect_submodules("oemer")
 
-# onnxruntime native libraries; metadata is read to check its version.
-binaries += collect_dynamic_libs("onnxruntime")
-datas += copy_metadata("onnxruntime")
+# onnxruntime native libraries; metadata is read to check its version and
+# edition. The GPU edition (onnxruntime-gpu) adds onnxruntime_providers_cuda.dll
+# (~600 MB); CUDA and cuDNN themselves come from the user's install (gpu.py).
+from importlib.metadata import PackageNotFoundError, distribution
+for _ort in ("onnxruntime-gpu", "onnxruntime"):
+    try:
+        distribution(_ort)
+    except PackageNotFoundError:
+        continue
+    datas += copy_metadata(_ort)
+    print(f"onnxruntime build: {_ort}")
+    break
+binaries += [b for b in collect_dynamic_libs("onnxruntime")
+             if "tensorrt" not in os.path.basename(b[0]).lower()]  # TensorRT is not used
 
 # music21 needs its non-corpus data; the corpus (~100 MB of scores) is unused.
 datas += collect_data_files("music21", excludes=["corpus/**", "**/__pycache__/**"])

@@ -45,6 +45,35 @@ open the window from a terminal.
 If Windows SmartScreen says "Windows protected your PC", click
 **More info > Run anyway** (the app is not code-signed).
 
+## GPU edition (NVIDIA)
+
+`sheet-music-visualizer-gpu-win64.zip` is the same app, but Oemer reads the
+notes on an NVIDIA GPU (CUDA) when it can. Everything else (rendering, audio,
+encoding) is the same as the normal zip. It uses the CUDA and cuDNN already
+installed on your PC; they are not inside the zip.
+
+It needs:
+
+- An NVIDIA GPU (GTX 900 series or newer; an RTX 3070 is fine) with a recent
+  driver.
+- **CUDA Toolkit 12.x**, for example 12.8. Not CUDA 13: its DLLs have other
+  names and this build cannot use them. CUDA 12 and 13 can be installed side
+  by side.
+- **cuDNN 9 for CUDA 12** (the Windows installer, or the zip unpacked into
+  `C:\Program Files\NVIDIA\CUDNN\v9.x\` or into CUDA's `bin` folder).
+
+The app looks for these DLLs: `cudart64_12`, `cublas64_12`, `cublasLt64_12`,
+`cufft64_11` and `cudnn64_9`, in the `CUDA_PATH_V12_*` folders, the default
+install folders and `PATH`. To point it somewhere else, set `SMV_CUDA_DIRS`
+to the folder(s), separated by `;`.
+
+Check it with `--check`. The `GPU` line names your card when it works, or
+says what is missing and that the CPU is used instead. The window shows the
+same line under **Options**. If the GPU is missing or fails, the app reads
+the notes on the CPU instead, so it always works. Choose **Read notes on:
+GPU only / CPU only** in the window, or pass `--device gpu|cpu`, to force
+one. After each run the log says how long the note reading took and where.
+
 ## Optional tools and overrides
 
 | Tool | Default | Override |
@@ -167,7 +196,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
 This makes a build venv, installs everything, downloads Oemer's models,
 the latest FluidSynth Windows release and the Upright Piano KW SoundFont,
 runs PyInstaller with `smv.spec` (one-folder, no UPX) and writes
-`dist\sheet-music-visualizer-win64.zip`. The GitHub Actions workflow
+`dist\sheet-music-visualizer-win64.zip`. Add `-Edition gpu` for the GPU
+edition (onnxruntime-gpu 1.19.2 instead of onnxruntime 1.19.2), written to
+`dist\sheet-music-visualizer-gpu-win64.zip`. The GitHub Actions workflow
 `windows-exe.yml` does the same on `windows-latest` and runs the sample page
 through the exe with nothing on PATH but Windows itself.
 

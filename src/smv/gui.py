@@ -31,6 +31,11 @@ OUTPUTS = {
     "both": "MP4 video, then live preview",
     "midi": "MIDI file only",
 }
+DEVICES = {
+    "auto": "Auto (NVIDIA GPU if it works, else CPU)",
+    "gpu": "GPU only",
+    "cpu": "CPU only",
+}
 _PCT = re.compile(r"Encoding video\s+(\d+)%")
 _WROTE = re.compile(r"^Wrote (.+?\.(mp4|mid|musicxml))\b")
 
@@ -48,6 +53,7 @@ class Options:
     fps: int = 60
     quick: bool = False
     engine: str = "oemer"
+    device: str = "auto"  # key of DEVICES
     extra: list[str] = field(default_factory=list)
 
     def to_args(self) -> list[str]:
@@ -58,6 +64,8 @@ class Options:
         args += ["--out", out, "--fps", str(self.fps)]
         if not is_xml:
             args += ["--engine", self.engine]
+            if self.device != "auto":
+                args += ["--device", self.device]
             if not self.review:
                 args.append("--no-review")
         if self.output == "play":
@@ -129,6 +137,25 @@ def hide_own_console() -> None:
     hwnd = ctypes.windll.kernel32.GetConsoleWindow()
     if hwnd:
         ctypes.windll.user32.ShowWindow(hwnd, 0)  # SW_HIDE
+
+
+def gpu_status_line() -> str:
+    """Ask the CLI (child process, so a CUDA crash can't close the window)
+    whether the GPU works. Returns the text for the window's GPU line."""
+    from .gpu import STATUS_FLAG
+
+    try:
+        out = subprocess.run(child_command([STATUS_FLAG]), capture_output=True, text=True,
+                             timeout=120, encoding="utf-8", errors="replace",
+                             env=dict(os.environ, **{GUI_CHILD_ENV: "1"}),
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError) as e:
+        return f"GPU: could not check ({e})"
+    last = (out.stdout or "").strip().splitlines()
+    if out.returncode != 0 or not last:
+        return "GPU: could not check; notes are read on the CPU"
+    ok, _, detail = last[-1].partition(" ")
+    return ("GPU: " if ok == "ok" else "GPU not used: ") + detail
 
 
 # ---------------------------------------------------------------- runner ---
@@ -206,6 +233,8 @@ class App:
         self.v_fps = tk.StringVar(value="60")
         self.v_quick = tk.BooleanVar(value=False)
         self.v_engine = tk.StringVar(value="oemer")
+        self.v_device = tk.StringVar(value=DEVICES["auto"])
+        self.v_gpu = tk.StringVar(value="GPU: checking ...")
         self.v_status = tk.StringVar(value="Choose a sheet music file to start.")
         self._out_auto = True  # follow the input folder until the user picks one
 
@@ -239,6 +268,11 @@ class App:
         ttk.Checkbutton(opts, text="Quick encode (faster, slightly bigger video file)",
                         variable=self.v_quick).grid(row=3, column=0, columnspan=2, sticky="w",
                                                      padx=4, pady=3)
+        ttk.Label(opts, text="Read notes on:").grid(row=4, column=0, sticky="w", padx=4, pady=3)
+        ttk.Combobox(opts, textvariable=self.v_device, values=list(DEVICES.values()),
+                     state="readonly", width=36).grid(row=4, column=1, sticky="w", padx=4, pady=3)
+        ttk.Label(opts, textvariable=self.v_gpu, foreground="#666", wraplength=560).grid(
+            row=5, column=0, columnspan=2, sticky="w", padx=4, pady=(0, 3))
 
         bar = ttk.Frame(frm)
         bar.grid(row=4, column=0, columnspan=3, sticky="ew", **pad)
@@ -276,6 +310,8 @@ class App:
         self.v_input.trace_add("write", self._input_changed)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.after(100, self._poll)
+        threading.Thread(target=lambda: self.events.put(("gpu", gpu_status_line())),
+                         daemon=True).start()
 
     # ------------------------------------------------------------ fields --
 
@@ -310,7 +346,8 @@ class App:
         return Options(input=self.v_input.get().strip().strip('"'),
                        out_dir=self.v_out.get().strip().strip('"'),
                        output=key, review=self.v_review.get(), fps=int(self.v_fps.get()),
-                       quick=self.v_quick.get(), engine=self.v_engine.get())
+                       quick=self.v_quick.get(), engine=self.v_engine.get(),
+                       device=next(k for k, v in DEVICES.items() if v == self.v_device.get()))
 
     # --------------------------------------------------------------- run --
 
@@ -371,6 +408,8 @@ class App:
                 kind, value = self.events.get_nowait()
                 if kind == "line":
                     self._on_line(str(value))
+                elif kind == "gpu":
+                    self.v_gpu.set(str(value))
                 else:
                     self._on_exit(int(value))
         except queue.Empty:

@@ -21,6 +21,7 @@ from .convert import ConvertError, load_song, musicxml_to_midi
 from .omr import DEFAULT_TIMEOUT, ENGINES, OEMER_FLAG, OMRError, oemer_entry, run_omr
 from .preprocess import PreprocessError, preprocess
 from .encode import EncodeError, check_ffmpeg, encode_video
+from .gpu import DEVICE_ENV, DEVICES, STATUS_FLAG as GPU_STATUS_FLAG
 
 SUPPORTED = {".pdf", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
 XML_SUFFIXES = {".musicxml", ".xml", ".mxl"}
@@ -36,6 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="skip OMR and start from an (edited) MusicXML file")
     p.add_argument("--out", type=Path, default=Path("out"), help="output folder (default: out)")
     p.add_argument("--engine", choices=ENGINES, default="oemer", help="OMR engine (default: oemer)")
+    p.add_argument("--device", choices=DEVICES, default="auto",
+                   help="where Oemer reads the notes: gpu (NVIDIA, GPU edition), cpu, or "
+                        "auto = GPU if it works, else CPU (default: auto)")
     p.add_argument("--no-fallback", action="store_true",
                    help="do not try the other engine if the first one fails")
     p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
@@ -122,7 +126,9 @@ def _run_omr_stage(args, out_dir: Path) -> Path:
     work = out_dir / "work"
     print(f"Preprocessing {src} ...")
     clean = preprocess(src, work)[0]
-    print(f"Running OMR ({args.engine}); this can take several minutes on CPU ...")
+    os.environ[DEVICE_ENV] = args.device  # read by the Oemer child (gpu.py)
+    where = {"auto": "GPU if available", "gpu": "GPU", "cpu": "CPU"}[args.device]
+    print(f"Running OMR ({args.engine}, {where}); this can take a few minutes ...")
     xml = run_omr(clean, engine=args.engine, out_dir=work, timeout=args.timeout,
                   fallback=not args.no_fallback)
     final = out_dir / f"{src.stem}.musicxml"
@@ -205,6 +211,10 @@ def check_report(soundfont: Path | None = None) -> bool:
 
     tk = tk_available()
     line("Window", tk, "ready (double-click the exe or use --gui)" if tk else "tkinter missing")
+    from . import gpu
+
+    g = gpu.probe()
+    line("GPU", g.ok, g.detail)
     ms = find_musescore()
     line("MuseScore", ms is not None, str(ms) if ms else "optional, for the review step")
     return ff is not None and fs is not None and sf is not None
@@ -228,6 +238,12 @@ def main(argv: list[str] | None = None, input_fn=input) -> int:
     raw = sys.argv[1:] if argv is None else argv
     if raw[:1] == [OEMER_FLAG]:  # frozen exe re-invoked as the Oemer worker
         return oemer_entry(raw[1:])
+    if raw[:1] == [GPU_STATUS_FLAG]:  # hidden: one line for the window's GPU status
+        from .gpu import probe
+
+        g = probe()
+        print(f"{'ok' if g.ok else '--'} {g.detail}")
+        return 0
     if raw[:1] == ["--gui"] or _opens_window(raw):
         from .gui import run_gui
 

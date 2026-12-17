@@ -4,7 +4,11 @@
 # Oemer's models, fluidsynth (GitHub release) and the piano SoundFont (FreePats).
 # ffmpeg comes from the imageio-ffmpeg package. Output: dist\sheet-music-visualizer\ and
 # dist\sheet-music-visualizer-win64.zip
+# GPU edition (NVIDIA, CUDA 12 + cuDNN 9 installed on the PC, not bundled):
+#   scripts\build_exe.ps1 -Edition gpu   -> dist\sheet-music-visualizer-gpu-win64.zip
 param(
+    [ValidateSet("cpu", "gpu")]
+    [string]$Edition = "cpu",
     [string]$PythonVersion = "3.11",
     [string]$Venv = ".venv-build",
     # FreePats "Upright Piano KW", CC0 1.0 (public domain dedication)
@@ -31,6 +35,13 @@ Invoke-Checked $py @("-m", "pip", "install", "-e", ".")
 # Oemer without its own dependency list (it pulls an onnxruntime that cannot
 # load its model); its real dependencies are pinned in pyproject.toml.
 Invoke-Checked $py @("-m", "pip", "install", "--no-deps", "-r", "requirements-oemer.txt")
+# onnxruntime and onnxruntime-gpu both install the "onnxruntime" module, so
+# only one may be present; reinstall the wanted one so its files are complete.
+$other = if ($Edition -eq "gpu") { "onnxruntime" } else { "onnxruntime-gpu" }
+$want = if ($Edition -eq "gpu") { "onnxruntime-gpu==1.19.2" } else { "onnxruntime==1.19.2" }
+& $py -c "import sys, importlib.metadata as m; sys.exit(0 if any(d.metadata['Name'] == sys.argv[1] for d in m.distributions()) else 1)" $other
+if ($LASTEXITCODE -eq 0) { Invoke-Checked $py @("-m", "pip", "uninstall", "-y", $other) }
+Invoke-Checked $py @("-m", "pip", "install", "--force-reinstall", "--no-deps", $want)
 Invoke-Checked $py @("-m", "pip", "install", "pyinstaller>=6.6")
 
 # ---- Bundled tools: fluidsynth + piano SoundFont into vendor\ (see smv.spec)
@@ -93,7 +104,7 @@ Copy-Item THIRD_PARTY_LICENSES.txt $app
 Copy-Item "$vendor\licenses" "$app\licenses" -Recurse -Force
 Invoke-Checked "$app\sheet-music-visualizer.exe" @("--version")
 
-$zip = "dist\sheet-music-visualizer-win64.zip"
+$zip = if ($Edition -eq "gpu") { "dist\sheet-music-visualizer-gpu-win64.zip" } else { "dist\sheet-music-visualizer-win64.zip" }
 if (Test-Path $zip) { Remove-Item $zip }
 Compress-Archive -Path $app -DestinationPath $zip
 $size = "{0:N0} MB" -f ((Get-Item $zip).Length / 1MB)
